@@ -23,7 +23,7 @@ from itertools import permutations
 
 ROLES = ("TOP", "JNG", "MID", "BOT", "SUP")
 
-LEAGUE_DAYS = 30        # "the league now": all games of the 30 days before ...
+LEAGUE_DAYS = 30        # "the league": all games of the 30 days before ...
 LEAGUE_MIN_GAMES = 60   # ... or the last 60 games when there are fewer
 HALF_LIFE = 3           # series: a series three back counts half; the weight changes in steps of this many series
 K_PICK = 15             # how many open games the league rate is worth for a player's champion

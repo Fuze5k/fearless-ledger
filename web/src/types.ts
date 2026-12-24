@@ -38,7 +38,7 @@ export interface DataIndex {
   local: boolean
 }
 
-/** Counts over all teams around one date: "the league now". */
+/** Counts over all teams around one date: what the app calls "League". */
 export interface League {
   from: string
   to: string
