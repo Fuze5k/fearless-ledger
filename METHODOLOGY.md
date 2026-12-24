@@ -28,9 +28,9 @@ Before building anything I checked two things that the whole idea depends on:
 - **Open games.** Every rate counts only games where the champion was open to the team: not locked by an earlier
   game, and for picks also not banned and not taken by the enemy.
 - **The league.** All games of the 30 days before the end of the window, or the last 60 games when there are fewer,
-  with every league of the data taken together. The page names the dates and the mix, for example 48 LCS and 12 LEC
-  games. A team's habit is only a habit if it goes beyond this. The game 1 to 5 curves compare with something else, the
-  whole season, and say "all teams".
+  with every league of the data taken together. The page names the dates (UTC days) and the mix, for example 48 LCS and
+  12 LEC games. A team's habit is only a habit if it goes beyond this. The game 1 to 5 curves compare with something
+  else, the whole season, and say "all teams".
 - **Expected rate.** The team's own rate pulled towards the league rate: `(own picks + K x league rate) / (own open
   games + K)`, with K = 15 for a player's champion and 25 for bans. A series three back counts half; the weight goes
   down in steps of three series. A champion open in one game only has no record, the league rate stands. With 4 of 6
@@ -42,9 +42,11 @@ Before building anything I checked two things that the whole idea depends on:
   at least 3 times in at least 4 open games and its expected rate is 8 points or more above the league. Each line
   carries its own later record: the app walks through the team's earlier series, notes when it would have called the
   line, and counts what happened in the series after. Lines that did no better than the league there are folded away.
-- **Three things for this series.** The line furthest from the league that held in at least 5 later open games, or the
-  strongest new line, marked as new; the three most likely picks while everything is open; and the late games of all
-  teams. Each is of a kind that held below, and each option carries its sample.
+- **Three things for this series.** First, the line furthest from the league that kept coming back: at least 5 later
+  open games, at least 3 hits in them and a rate at least 5 points above the league. When none has such a record, the
+  strongest line is shown as "a habit to watch" with the record it has. Then the three most likely picks while
+  everything is open, and the late games of all teams in both seasons. Each is of a kind that held below, and each
+  option carries its sample.
 - **Denial value.** How often the opponent would play a champion when it is open. Any pick takes that away from
   their later games. The same number for our players is what the pick costs us, and "net" is the difference. The two
   rates are tested, ranking by their difference is not, so the table is sorted by denial.
@@ -112,11 +114,12 @@ happened 30% of the time in the next series, new lines 26%, lines that had faile
 - *What repeats for this opponent?* The lines above, each with its open games, the league rate, what to expect next
   and its later record.
 - *How does their draft shift in games 3, 4 and 5?* The first chart of the Scout tab. Across all teams in 2026, picks
-  from a player's own top five fall from 54% in game 1 to 38% in game 3 and 26% in game 5, and picks from the meta's top
-  25 from 67% to 39% and 24%. The 2025 curve is nearly the same (57%, 40%, 21% and 70%, 40%, 19%). Late bans stop
-  hitting comfort champions, and supports move into the first three picks. A team's own gap to this curve in late games
-  mostly did not last (correlation 0.21 between the two halves of 22 teams' series), so the app says to prepare late
-  games on that curve and on what is still open.
+  from a player's own top five fall from 54% in game 1 to 38% in game 3 and 26% in game 5, and picks from the meta's
+  top 25 from 67% to 39% and 24%. The 2025 curve is nearly the same (57%, 40%, 21% and 70%, 40%, 19%). Fifth games are
+  few, 23 in 2025 and 7 in 2026, so the top of the page gives the late numbers as a range over both seasons. Late bans
+  stop hitting comfort champions, and supports move into the first three picks. A team's own gap to this curve in late
+  games mostly did not last (correlation 0.21 between the two halves of 22 teams' series), so the app says to prepare
+  late games on that curve and on what is still open.
 
 ## Pipeline
 
@@ -149,8 +152,8 @@ Two details mattered more than expected:
 
 ## Limits
 
-- Samples are small. A default window has about 24 games and usually no game 5, or one. Values from fewer than 5 games
-  are drawn hollow or in small grey type and never put into words.
+- Samples are small. A default window has about 24 games and usually no game 5, or one. In the curves from game 1 to
+  game 5 a team value from fewer than 25 picks, which is 5 games, is drawn hollow or not bold and never put into words.
 - Two teams' last series can be months apart. "The league" ends with the opponent's window, so a scouting report on
   a team that stopped playing describes the league of that time.
 - The backtest knows which five players played and in which roles, and the league up to the day before. The app has the

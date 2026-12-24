@@ -79,12 +79,12 @@ with" hold on the next series? The agent wrote a replay of every later series wi
 the answer was no: over the later series of both years they won 53.1% against 52.6% expected. "Spends X in game 1"
 failed too, once it was compared with how the whole league times the same champion.
 
-So the agent rebuilt the advice from what did hold, on a separate branch: rates over open games only, pulled towards the
-current league, each with its own later record. The live options were re-ranked on the same numbers. On 2026 series the
-opponent's real next pick is now among the eight options 66% of the time; it was 45%, and the league's current habits
-alone reach 65%. The old rules stay in `etl/backtest.py` so that anyone can see them fail. Two test suites on made-up
-games came with it, one in Python and one in TypeScript, with one shared example that keeps the two copies of the
-formulas equal.
+So the agent rebuilt the advice from what did hold, on a separate branch: rates over open games only, pulled towards
+the current league, each with its own later record. The live options were re-ranked on the same numbers. On 2026 series
+the opponent's real next pick is now among the eight options 66% of the time, or 65% with the league and lineup as the
+app has them; it was 45%, and the league's current habits alone reach 65%. The old rules stay in `etl/backtest.py` so
+that anyone can see them fail. Two test suites on made-up games came with it, one in Python and one in TypeScript, with
+one shared example that keeps the two copies of the formulas equal.
 
 ### 8. Three reviewers before publishing
 
@@ -92,12 +92,17 @@ Version 2 was then read cold by three reviewer agents that had not built it: one
 one used the app as a stranger, one judged it by the contest's criteria. A further agent checked every finding and
 threw out one of 37. What they found is the best argument for doing this:
 
-- two facts in these documents were wrong. They said "red picks first in about 40% of games" (it is 41% in the LEC and
-  67% in Cloud9's own LCS) and "the feed's order is right 75% of the time" (56%);
+- three facts in these documents were wrong. They said "red picks first in about 40% of games" (it is 41% in the LEC
+  and 67% in Cloud9's own LCS), "the feed's order is right 75% of the time" (56%) and "of about 570 multi-game series
+  only 5 repeated a champion" (none of the 570 did);
 - "every number tested" was not true: the lists for our own picks and bans had no test. They have one now, and it shows
   that our pick list is hardly better than the league's rates;
 - the sheet needed a second page once five games were planned, 17 champions could not be typed, and a role set by hand
   was undone by the next logged pick. Each has a test now.
+
+After the fixes one more agent recounted everything and still found points, among them dates that changed with the
+reader's time zone, "a habit that keeps coming back" written over a record of 1 in 6, and short names like "J4" that
+the live draft refused. These have tests now too.
 
 Steps 7 and 8 were Claude Code working alone in the repository. No JetBrains tool was used for them, so none is claimed.
 

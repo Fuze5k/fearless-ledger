@@ -10,8 +10,9 @@ Under Fearless, a champion picked in game 1 is gone for both teams for the rest 
 is how a whole Bo3 or Bo5 plays out, and "6 of 20 games on Azir" means little if Azir was locked or banned in twelve
 of them. Fearless Ledger works with that:
 
-- **Three things for this series.** The top of the first screen: a habit that kept coming back, what they most likely
-  pick when it is open, and what is left for game 3 and later. Options with their samples, not orders.
+- **Three things for this series.** The top of the first screen: a habit that kept coming back, or one to watch when
+  none has such a record, what they most likely pick when it is open, and what is left for game 3 and later. Options
+  with their samples, not orders.
 - **How their draft shifts from game 1 to game 5.** How fast an opponent runs out of comfort and meta picks, next to the
   curve of all teams that season. Then what is left of the meta, where late bans go and how early supports are picked.
 - **What sets them apart.** Bans, bans against them and player champions that go beyond the current league. Each line
@@ -20,18 +21,21 @@ of them. Fearless Ledger works with that:
 - **Plan the series.** Lay out picks and bans for every game. Earlier picks lock, wasted bans and repeats are flagged,
   and for each game you see what the opponent turns to with these champions gone, and the **denial value** of a pick:
   what it takes from their later games, next to what it costs yours.
-- **Run the draft live.** Log the real draft, any champion, any spelling. After every action you see what is likely
-  next and why. A role you set by hand stays.
+- **Run the draft live.** Log the real draft, any champion. Capitals, spaces and apostrophes do not matter, and short
+  names such as J4, MF or TF are understood. After every action you see what is likely next and why. A role you set by
+  hand stays, and a pick you typed into the plan before it was made is taken over.
 - **Print the series sheet** on one A4 page, all five games included, or copy it as text.
 - **Self-scout.** The same view on your own team. Filter by recent series, season or patch.
 
 ## Does it hold?
 
 The forecasts were tested on later series with only what was known before them. On 2026 series the opponent's real next
-pick was among the eight live options 66% of the time. The league's current habits alone reach 65%, version 1 of this
-app 45%: most of a draft is the meta. Expected rates came out close to what happened. "Take this champion away, they win
-with it" predicted nothing, so version 1's win-loss advice is gone. What repeated by game number is shown as a record of
-the window and not as a forecast. The tool shows what is likely and how sure that is. The coach decides.
+pick was among the eight live options 66% of the time, the real next ban 56%. With the league and lineup as the app has
+them, those of the opponent's last series, it is 65% and 54%. The league's current habits alone reach 65% and 55%,
+version 1 of this app 45% and 34%: most of a draft is the meta. Expected rates came out close to what happened. "Take
+this champion away, they win with it" predicted nothing, so version 1's win-loss advice is gone. What repeated by game
+number is shown as a record of the window and not as a forecast. The tool shows what is likely and how sure that is.
+The coach decides.
 
 The formulas, the full results and the limits: [METHODOLOGY.md](METHODOLOGY.md). How it was built with an AI agent and
 JetBrains tools: [AI_SHOWCASE.md](AI_SHOWCASE.md).
