@@ -163,6 +163,18 @@ test('the first of the three things is a habit of theirs that held in later seri
   assert.deepEqual(habit([line({ status: 'failed' }), fresh, line({ track: [2, 3] })]), { line: fresh, proven: false })
 })
 
+test('a habit keeps coming back only after three later hits and with a clear lead over the league', () => {
+  const says = (track: [number, number], league = 0.02) => habit([line({ track, league })])?.proven
+  assert.equal(says([1, 6]), false)
+  assert.equal(says([2, 5]), false)
+  assert.equal(says([3, 4]), false) // too few later games
+  assert.equal(says([3, 11], 0.25), false) // 27% against 25%
+  assert.equal(says([3, 11], 0.2), true)
+  assert.equal(says([6, 14], 0.13), true)
+  // A line with such a record goes before one that is further from the league without it.
+  assert.equal(habit([line({ champ: 'Rell', track: [1, 6] }), line({ champ: 'Vi', track: [6, 14] })])?.line.champ, 'Vi')
+})
+
 test('the other two: likely picks with our own side of the trade, and late games of all teams', () => {
   const picks = openPicks(team, parity.players, league)
   assert.equal(picks.length, 3)

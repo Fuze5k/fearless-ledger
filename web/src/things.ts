@@ -4,17 +4,22 @@
 import { teamPicks, type TeamPick } from './model.ts'
 import type { Backtest, League, Line, PlayerPool, ShiftRow, TeamWindow } from './types.ts'
 
-const HABIT_MIN_LATER = 5 // later open games before the card says "keeps coming back"
+// What a later record needs before the card says "keeps coming back": one hit in six games is none, whatever the league.
+const HABIT = { open: 5, hits: 3, lead: 0.05 }
 const OPEN_PICKS = 3
 
+const keepsComingBack = (l: Line) =>
+  l.status === 'held' && l.track !== null && l.track[1] >= HABIT.open && l.track[0] >= HABIT.hits && l.track[0] / l.track[1] - l.league >= HABIT.lead
+
 /**
- * The habit furthest from the league that came true more often than the league rate in later series. Without one, the
- * furthest that has no such record yet: new lines also came true more often than the league, only less so.
+ * The habit furthest from the league that kept coming back in later series, clearly more often than the league does it.
+ * Without one, the furthest that has no such record yet: new lines also came true more often than the league, only less
+ * so.
  */
 export function habit(lines: Line[]): { line: Line; proven: boolean } | null {
   // "Teams ban X against them" is what other coaches do, so it is no habit of theirs.
   const theirs = lines.filter((l) => l.kind !== 'banned' && l.status !== 'failed')
-  const proven = theirs.find((l) => l.status === 'held' && l.track !== null && l.track[1] >= HABIT_MIN_LATER)
+  const proven = theirs.find(keepsComingBack)
   if (proven) return { line: proven, proven: true }
   return theirs.length ? { line: theirs[0], proven: false } : null
 }
