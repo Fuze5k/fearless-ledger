@@ -78,7 +78,7 @@ export function ThreeThings({ w, us, usName, league, all, season, backtest }: {
           n={2}
           title="What they most likely pick when it is open"
           option="ban, take, or prepare the answer. Under Fearless a champion taken by either team is gone for the whole series."
-          sample={open ? `The first five names of this list, ${backtest.check_year}: picked in ${pct(open.rate)} of the games where they stayed open, ${pct(open.expected ?? 0)} expected (${open.n.toLocaleString('en-US')} cases).` : 'Expected rates, see the player cards below.'}
+          sample={open ? `The first five names of such lists, ${backtest.check_year}: picked in ${pct(open.rate)} of the games where they stayed open, ${pct(open.expected ?? 0)} expected (${open.n.toLocaleString('en-US')} cases).` : 'Expected rates, see the player cards below.'}
         >
           <ul className="thing-picks">
             {picks.map((r) => (
@@ -88,7 +88,7 @@ export function ThreeThings({ w, us, usName, league, all, season, backtest }: {
                   {r.champ} <b>{pct(r.rate)}</b>
                   <span className="evidence">
                     {contributors(r.by).join('; ')}
-                    {r.ours !== null && usName ? `. ${usName}: ${pct(r.ours)}` : ''}
+                    {r.ours !== null && usName ? `. ${usName}: ${pct(r.ours)} when open` : ''}
                   </span>
                 </span>
               </li>
