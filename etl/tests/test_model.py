@@ -280,6 +280,14 @@ class NothingRestsOnOneGame(unittest.TestCase):
         for g in self.profile(self.series)["windows"]["recent"]["by_game_number"].values():
             self.assertTrue(all(k >= 2 for _, k in g["picks"] + g["bans"]))
 
+    def test_a_role_seen_once_is_not_published_but_the_champion_is(self):
+        day = date(2030, 1, 1)
+        games = [made_up.game(f"s{i}", 1, day, {"A": a, "B": B}, BANS, "A", "A") for i, a in enumerate((A, A, A2))]
+        roles = aggregate.champion_roles(games)
+        self.assertEqual(roles["Gnar"], {"TOP": 2})
+        self.assertEqual(roles["Ornn"], {})  # played once
+        self.assertEqual(roles["Braum"], {})  # only banned
+
     def test_the_check_finds_a_planted_entry(self):
         ok = self.profile(self.series)
         w = ok["windows"]["recent"]

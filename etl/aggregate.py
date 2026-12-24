@@ -306,6 +306,8 @@ def league_of(series: list[Series]) -> str:
 
 
 def champion_roles(games: list[dict]) -> dict[str, dict[str, int]]:
+    """champion -> role -> games over all data, for champions the current league does not pick. A role seen in one
+    game only is left out, like everywhere else."""
     roles: dict[str, Counter] = defaultdict(Counter)
     for g in games:
         for a in g["draft"]:
@@ -313,7 +315,7 @@ def champion_roles(games: list[dict]) -> dict[str, dict[str, int]]:
         for t in g["teams"]:
             for p in t["players"]:
                 roles[p["champ"]][p["role"]] += 1
-    return {c: dict(r.most_common()) for c, r in sorted(roles.items())}
+    return {c: dict(repeated(r.elements())) for c, r in sorted(roles.items())}
 
 
 def series_log(team_id: str, series: list[Series]) -> list[dict]:
