@@ -309,10 +309,10 @@ export function Planner({ planKey, us, them, league, champions }: Props) {
 
       <div className="two-col">
         {[
-          { title: `${them.name}: what is left`, rows: theirLeft },
-          { title: `${us.name}: what is left`, rows: ourLeft },
+          { key: 'them', title: `${them.name}: what is left`, rows: theirLeft },
+          { key: 'us', title: `${us.name}: what is left`, rows: ourLeft },
         ].map((side) => (
-          <Card key={side.title} title={side.title} hint="Champions each player used in the window and still has, with games played. Gone: share of their games on locked champions.">
+          <Card key={side.key} title={side.title} hint="Champions each player used in the window and still has, with games played. Gone: share of their games on locked champions.">
             <div className="left-pools">
               {side.rows.map((r) => (
                 <div key={r.player.id} className="left-row">
