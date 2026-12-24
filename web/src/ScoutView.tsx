@@ -155,7 +155,7 @@ export function ScoutView({ w, league, index, backtest, name, subject, longer, u
       </div>
 
       {subject === 'opponent' && (
-        <ThreeThings w={w} us={us?.players ?? null} usName={us?.name ?? null} league={league} all={curve} season={season} backtest={backtest} />
+        <ThreeThings w={w} us={us?.players ?? null} usName={us?.name ?? null} league={league} seasons={index.shift} backtest={backtest} />
       )}
 
       <Card className="lead" title={`How ${subject === 'self' ? 'our' : 'their'} draft shifts from game 1 to game 5`}>

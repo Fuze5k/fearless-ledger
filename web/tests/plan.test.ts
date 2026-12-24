@@ -23,7 +23,8 @@ import {
 } from '../src/fearless.ts'
 import { teamPicks } from '../src/model.ts'
 import { readPlan } from '../src/planStore.ts'
-import { habit, lateGames, openPicks } from '../src/things.ts'
+import { fmtDate } from '../src/shared.ts'
+import { habit, lateGames, openPicks, rangeText } from '../src/things.ts'
 import { trackText } from '../src/track.ts'
 import { ROLES, type League, type Line, type PlayerPool, type ShiftRow, type Tally, type TeamWindow } from '../src/types.ts'
 
@@ -180,9 +181,27 @@ test('the other two: likely picks with our own side of the trade, and late games
   assert.equal(picks.length, 3)
   for (const p of picks) assert.ok(Math.abs((p.ours ?? -1) - p.rate) < 1e-9) // the same team on both sides
   assert.equal(openPicks(team, null, league)[0].ours, null)
-  const row = (hits: number, open: number) => ({ comfort: [hits, 100], meta_open: [open, 10] }) as unknown as ShiftRow
-  assert.deepEqual(lateGames({ 1: row(50, 250), 3: row(40, 130), 5: row(20, 70) }), { metaLeft: [13, 7], comfort: [0.5, 0.4, 0.2], picks: [100, 100, 100] })
-  assert.equal(lateGames({ 1: row(50, 250), 3: row(40, 130) }), null) // no game 5 in the season: nothing to say
+  const row = (hits: number, open: number, teamGames = 10) => ({ comfort: [hits, 100], meta_open: [open, teamGames] }) as unknown as ShiftRow
+  const first = { 1: row(60, 250), 3: row(40, 120), 5: row(20, 230, 46) }
+  const second = { 1: row(50, 250), 3: row(40, 130), 5: row(25, 94, 14) }
+  const late = lateGames({ 2026: second, 2025: first, 2024: { 1: row(50, 250), 3: row(40, 130) } }) // no game 5 in 2024: left out
+  assert.deepEqual(late?.seasons, [{ season: '2025', games: [5, 23] }, { season: '2026', games: [5, 7] }])
+  assert.deepEqual(late?.metaLeft.map((r) => rangeText(r)), ['12 to 13', '5 to 7'])
+  assert.deepEqual(late?.comfort.map((r) => rangeText(r, '%')), ['50% to 60%', '40%', '20% to 25%'])
+  assert.equal(lateGames({ 2026: { 1: row(50, 250), 3: row(40, 130) } }), null)
+})
+
+test('a date is the same day for every reader', () => {
+  const home = process.env.TZ
+  for (const zone of ['America/Los_Angeles', 'UTC', 'Europe/Kyiv', 'Asia/Seoul']) {
+    process.env.TZ = zone
+    assert.equal(new Date(0).toString().includes('GMT+0000'), zone === 'UTC', zone) // the zone is really in use
+    assert.equal(fmtDate('2026-05-31'), '31 May 2026')
+    assert.equal(fmtDate('2026-05-10T22:54:34.520Z'), '10 May 2026')
+  }
+  if (home === undefined) delete process.env.TZ
+  else process.env.TZ = home
+  assert.equal(fmtDate(null), '-')
 })
 
 test('a line says in words how it did before', () => {

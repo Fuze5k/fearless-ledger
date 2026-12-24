@@ -36,22 +36,41 @@ export function openPicks(them: TeamWindow, us: PlayerPool[] | null, league: Lea
     .map((r) => ({ ...r, ours: ours ? (ours.get(r.champ) ?? 0) : null }))
 }
 
+/** The lowest and the highest value of the seasons. */
+export type Range = [number, number]
+
 export interface Late {
-  metaLeft: [number, number] // of the 25 most picked champions, still open before game 3 and before game 5
-  comfort: [number, number, number] // share of picks from a player's own five in games 1, 3 and 5
-  picks: [number, number, number] // the picks these shares rest on
+  metaLeft: [Range, Range] // of the 25 most picked champions, still open before game 3 and before game 5
+  comfort: [Range, Range, Range] // share of picks from a player's own five in games 1, 3 and 5
+  seasons: { season: string; games: [number, number] }[] // third and fifth games these rest on
 }
 
-/** What late games look like for every team of the season: the curve that repeated from one year to the next. */
-export function lateGames(all: Record<string, ShiftRow>): Late | null {
-  const rows = ['1', '3', '5'].map((n) => all[n])
-  if (rows.some((r) => !r?.comfort[1] || !r.meta_open[1])) return null
-  const [one, three, five] = rows
-  return {
-    metaLeft: [three.meta_open[0] / three.meta_open[1], five.meta_open[0] / five.meta_open[1]],
-    comfort: [one, three, five].map((r) => r.comfort[0] / r.comfort[1]) as Late['comfort'],
-    picks: [one, three, five].map((r) => r.comfort[1]) as Late['picks'],
+/**
+ * What late games look like for all teams, over every season in the data: one season alone has too few fifth games.
+ */
+export function lateGames(seasons: Record<string, Record<string, ShiftRow>>): Late | null {
+  const rows = Object.entries(seasons)
+    .map(([season, all]) => ({ season, at: ['1', '3', '5'].map((n) => all[n]) }))
+    .filter(({ at }) => at.every((r) => r?.comfort[1] && r.meta_open[1]))
+    .sort((a, b) => a.season.localeCompare(b.season))
+  if (!rows.length) return null
+  const range = (value: (r: ShiftRow) => number, i: number): Range => {
+    const values = rows.map(({ at }) => value(at[i]))
+    return [Math.min(...values), Math.max(...values)]
   }
+  const left = (r: ShiftRow) => r.meta_open[0] / r.meta_open[1]
+  const own = (r: ShiftRow) => r.comfort[0] / r.comfort[1]
+  return {
+    metaLeft: [range(left, 1), range(left, 2)],
+    comfort: [range(own, 0), range(own, 1), range(own, 2)],
+    seasons: rows.map(({ season, at }) => ({ season, games: [at[1].meta_open[1] / 2, at[2].meta_open[1] / 2] })), // both teams of a game count
+  }
+}
+
+/** "5 to 7", or "7" when both ends round to the same. */
+export const rangeText = ([low, high]: Range, unit: '' | '%' = '') => {
+  const [a, b] = [low, high].map((v) => Math.round(unit ? v * 100 : v))
+  return a === b ? `${a}${unit}` : `${a}${unit} to ${b}${unit}`
 }
 
 /** How the kind of number did on later series, for the small print of the card. */

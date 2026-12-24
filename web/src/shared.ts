@@ -4,8 +4,9 @@ import type { League, TeamWindow } from './types'
 
 export const IconContext = createContext<IconSet | null>(null)
 
+/** Days are UTC days, as in the data: everybody reads the same date, wherever they are. */
 export const fmtDate = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '-'
+  iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '-'
 
 /** "1 game", "3 games". */
 export const count = (n: number, noun: string) => `${n} ${noun}${n === 1 || noun.endsWith('s') ? '' : 's'}`

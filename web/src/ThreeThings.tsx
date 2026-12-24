@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { contributors, pct } from './fearless'
 import { lineText, lineWindow } from './lines'
 import { fmtDate } from './shared'
-import { habit, lateGames, lineRate, openPicks, openRate } from './things'
+import { habit, lateGames, lineRate, openPicks, openRate, rangeText } from './things'
 import { trackText } from './track'
 import type { Backtest, League, PlayerPool, ShiftRow, TeamWindow } from './types'
 import { Card, ChampIcon } from './ui'
@@ -23,19 +23,18 @@ function Thing({ n, title, children, option, sample }: { n: number; title: strin
 }
 
 /** The top of the Scout page: three options for the series, each with its sample. */
-export function ThreeThings({ w, us, usName, league, all, season, backtest }: {
+export function ThreeThings({ w, us, usName, league, seasons, backtest }: {
   w: TeamWindow
   us: PlayerPool[] | null
   usName: string | null
   league: League
-  all: Record<string, ShiftRow>
-  season: string
+  seasons: Record<string, Record<string, ShiftRow>>
   backtest: Backtest | null
 }) {
   const found = habit(w.lines)
   const line = found?.line
   const picks = openPicks(w, us, league)
-  const late = lateGames(all)
+  const late = lateGames(seasons)
   const like = line && backtest && lineRate(backtest, line.status)
   const open = backtest && openRate(backtest)
   return (
@@ -100,12 +99,12 @@ export function ThreeThings({ w, us, usName, league, all, season, backtest }: {
             n={3}
             title="Game 3 and later"
             option="prepare a draft for game 3 and one for game 5 that need none of the champions both teams want most."
-            sample={`All teams, ${season}: ${late.picks.map((n) => n.toLocaleString('en-US')).join(', ')} picks in games 1, 3 and 5. The curve was nearly the same in both seasons.${backtest ? ` A team's own gap to it mostly did not last (correlation ${backtest.shift.team_gap.correlation.toFixed(2)}).` : ''}`}
+            sample={`All teams: ${late.seasons.map((s) => `${s.games[0]} third and ${s.games[1]} fifth games in ${s.season}`).join(', ')}.${late.seasons.length > 1 ? ' A range runs from one season to the other.' : ''}${backtest ? ` A team's own gap to this curve mostly did not last (correlation ${backtest.shift.team_gap.correlation.toFixed(2)}).` : ''}`}
           >
             <p className="thing-main">
               <span>
-                <b>{Math.round(late.metaLeft[0])}</b> of the 25 most picked champions are still open before game 3, <b>{Math.round(late.metaLeft[1])}</b> before game 5. Picks from a
-                player's own top five fall from {pct(late.comfort[0])} in game 1 to <b>{pct(late.comfort[1])}</b> and <b>{pct(late.comfort[2])}</b>.
+                <b>{rangeText(late.metaLeft[0])}</b> of the 25 most picked champions are still open before game 3, <b>{rangeText(late.metaLeft[1])}</b> before game 5. A player's own
+                top five make up {rangeText(late.comfort[0], '%')} of the picks in game 1, <b>{rangeText(late.comfort[1], '%')}</b> in game 3 and <b>{rangeText(late.comfort[2], '%')}</b> in game 5.
               </span>
             </p>
           </Thing>
