@@ -90,7 +90,8 @@ try {
     return (r.result as { value: unknown }).value
   }
   const ready = async (expression: string) => {
-    for (let i = 0; i < 400; i++) {
+    const until = Date.now() + 60_000 // a busy machine may need long for one page
+    while (Date.now() < until) {
       if (await run(expression).catch(() => false)) return
       await new Promise((done) => setTimeout(done, 50))
     }
@@ -104,11 +105,13 @@ try {
   await send('Network.enable')
   await send('Network.setBlockedURLs', { urls: ['*ddragon*'] })
   await send('Page.navigate', { url })
-  await ready(`location.href === ${JSON.stringify(url)} && document.readyState === 'complete'`)
+  // Until both teams are on screen the app still writes its own choice of teams and tab to the storage used below.
+  await ready(`document.querySelector('.things .thing-picks .evidence')?.textContent.includes('when open') && localStorage.getItem('fearless-ledger:prefs')`)
 
   const us = index.teams.find((t) => t.name === 'Cloud9 Kia') ?? index.teams[0]
   const all = index.teams.filter((t) => t.id !== us.id)
   let smallest = 1
+  let visits = 0
   const failed: string[] = []
   for (const note of [0, 75, 400]) {
     // Notes of 400 characters are more than a sheet is for: a few teams are enough to see that they still fit.
@@ -116,8 +119,10 @@ try {
       const plan = JSON.stringify(fullPlan(note))
       const prefs = JSON.stringify({ us: us.id, them: them.id, win: 'recent', tab: 'sheet' })
       await run(`localStorage.clear(); localStorage.setItem('fearless-ledger:prefs', ${JSON.stringify(prefs)});
-        localStorage.setItem(${JSON.stringify(`fearless-ledger:plan:${us.id}:${them.id}`)}, ${JSON.stringify(plan)}); window.old = true; location.reload()`)
-      await ready(`!window.old && document.querySelectorAll('.sheet-table.plan tbody tr').length === 5`)
+        localStorage.setItem(${JSON.stringify(`fearless-ledger:plan:${us.id}:${them.id}`)}, ${JSON.stringify(plan)})`)
+      const visit = `?${++visits}` // a new address each time: no doubt which page is on screen
+      await send('Page.navigate', { url: url + visit })
+      await ready(`location.search === '${visit}' && document.querySelectorAll('.sheet-table.plan tbody tr').length === 5`)
       await ready(`document.fonts.status === 'loaded'`)
       const { data } = await send('Page.printToPDF', { preferCSSPageSize: true, printBackground: true })
       const pages = Buffer.from(data as string, 'base64').toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g)?.length ?? 0
