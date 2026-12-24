@@ -17,7 +17,7 @@ export function shiftHeadline(shift: Record<string, ShiftRow>, all: Record<strin
   const late = shift[last].comfort
   return (
     <>
-      In game 1, <b>{pct(first[0] / first[1])}</b> of {name}'s picks come from the player's own top five. In game {last} it is{' '}
+      In game 1, <b>{pct(first[0] / first[1])}</b> of {name}{name.endsWith('s') ? "'" : "'s"} picks come from the player's own top five. In game {last} it is{' '}
       <b>{pct(late[0] / late[1])}</b> ({late[0]} of {late[1]}). All teams in {season}: {pct(share(all['1'].comfort) ?? 0)}, then {pct(share(all[last].comfort) ?? 0)}.
     </>
   )

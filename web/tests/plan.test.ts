@@ -156,9 +156,11 @@ test('net is denial minus our cost', () => {
 
 const line = (over: Partial<Line>): Line => ({ kind: 'ban', champ: 'Braum', player: null, role: null, hits: 5, open: 8, league: 0.1, expected: 0.3, track: [4, 10], status: 'held', ...over })
 
-test('the first of the three things is a habit of theirs that held in later series', () => {
-  assert.equal(habit([line({ status: 'failed' }), line({ status: 'new', track: [0, 0] }), line({ kind: 'banned' }), line({ track: [2, 3] }), line({ track: null })]), null)
-  assert.equal(habit([line({ kind: 'banned' }), line({ champ: 'Vi' }), line({ champ: 'Jax' })])?.champ, 'Vi')
+test('the first of the three things is a habit of theirs that held in later series, or says that it is new', () => {
+  const fresh = line({ champ: 'Rell', status: 'new', track: [0, 0] })
+  assert.equal(habit([line({ status: 'failed' }), line({ kind: 'banned' })]), null)
+  assert.deepEqual(habit([line({ kind: 'banned' }), fresh, line({ champ: 'Vi' }), line({ champ: 'Jax' })]), { line: line({ champ: 'Vi' }), proven: true })
+  assert.deepEqual(habit([line({ status: 'failed' }), fresh, line({ track: [2, 3] })]), { line: fresh, proven: false })
 })
 
 test('the other two: likely picks with our own side of the trade, and late games of all teams', () => {

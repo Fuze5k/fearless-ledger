@@ -2,7 +2,8 @@ import type { ReactNode } from 'react'
 import { contributors, pct } from './fearless'
 import { lineText, lineWindow } from './lines'
 import { fmtDate } from './shared'
-import { habit, heldRate, lateGames, openPicks, openRate } from './things'
+import { habit, lateGames, lineRate, openPicks, openRate } from './things'
+import { trackText } from './track'
 import type { Backtest, League, PlayerPool, ShiftRow, TeamWindow } from './types'
 import { Card, ChampIcon } from './ui'
 
@@ -31,10 +32,11 @@ export function ThreeThings({ w, us, usName, league, all, season, backtest }: {
   season: string
   backtest: Backtest | null
 }) {
-  const line = habit(w.lines)
+  const found = habit(w.lines)
+  const line = found?.line
   const picks = openPicks(w, us, league)
   const late = lateGames(all)
-  const held = backtest && heldRate(backtest)
+  const like = line && backtest && lineRate(backtest, line.status)
   const open = backtest && openRate(backtest)
   return (
     <Card
@@ -45,7 +47,7 @@ export function ThreeThings({ w, us, usName, league, all, season, backtest }: {
       <ol>
         <Thing
           n={1}
-          title="A habit that keeps coming back"
+          title={!found || found.proven ? 'A habit that keeps coming back' : 'A habit to watch'}
           option={
             !line
               ? 'prepare against the current meta and the likely picks next to this.'
@@ -55,7 +57,7 @@ export function ThreeThings({ w, us, usName, league, all, season, backtest }: {
           }
           sample={
             line
-              ? `${lineWindow(line)} in this window, league ${pct(line.league)}. After earlier calls: ${line.track?.[0]} of ${line.track?.[1]}.${held ? ` Lines like this, ${backtest.check_year}: ${pct(held.rate)} in the next series, league ${pct(held.league ?? 0)}.` : ''}`
+              ? `${lineWindow(line)} in this window, league ${pct(line.league)}. Later series after this app would have listed it: ${trackText(line)}.${like ? ` Lines with such a record, ${backtest.check_year}: ${pct(like.rate)} in the next series, league ${pct(like.league ?? 0)}.` : ''}`
               : `${w.games} games, ${fmtDate(w.from)} to ${fmtDate(w.to)}.`
           }
         >
@@ -68,7 +70,7 @@ export function ThreeThings({ w, us, usName, league, all, season, backtest }: {
             </p>
           ) : (
             <p className="thing-main">
-              <span>Nothing they do beyond the league has held in later series so far.</span>
+              <span>None in this window goes clearly beyond the league.</span>
             </p>
           )}
         </Thing>

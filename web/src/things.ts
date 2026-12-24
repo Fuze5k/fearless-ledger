@@ -4,13 +4,19 @@
 import { teamPicks, type TeamPick } from './model.ts'
 import type { Backtest, League, Line, PlayerPool, ShiftRow, TeamWindow } from './types.ts'
 
-const HABIT_MIN_LATER = 5 // later open games a habit needs before it goes on top of the page
+const HABIT_MIN_LATER = 5 // later open games before the card says "keeps coming back"
 const OPEN_PICKS = 3
 
-/** The habit furthest from the league that came true more often than the league rate in later series. */
-export function habit(lines: Line[]): Line | null {
+/**
+ * The habit furthest from the league that came true more often than the league rate in later series. Without one, the
+ * furthest that has no such record yet: new lines also came true more often than the league, only less so.
+ */
+export function habit(lines: Line[]): { line: Line; proven: boolean } | null {
   // "Teams ban X against them" is what other coaches do, so it is no habit of theirs.
-  return lines.find((l) => l.kind !== 'banned' && l.status === 'held' && l.track !== null && l.track[1] >= HABIT_MIN_LATER) ?? null
+  const theirs = lines.filter((l) => l.kind !== 'banned' && l.status !== 'failed')
+  const proven = theirs.find((l) => l.status === 'held' && l.track !== null && l.track[1] >= HABIT_MIN_LATER)
+  if (proven) return { line: proven, proven: true }
+  return theirs.length ? { line: theirs[0], proven: false } : null
 }
 
 export interface OpenPick extends TeamPick {
@@ -44,5 +50,5 @@ export function lateGames(all: Record<string, ShiftRow>): Late | null {
 }
 
 /** How the kind of number did on later series, for the small print of the card. */
-export const heldRate = (b: Backtest) => b.lines.status.check.held
+export const lineRate = (b: Backtest, status: Line['status']) => b.lines.status.check[status]
 export const openRate = (b: Backtest) => b.drafts.left_open.check
