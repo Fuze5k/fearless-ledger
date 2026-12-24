@@ -16,6 +16,7 @@ interface Props {
   n: number
   gamesLeftAfter: number
   taken: Set<string>
+  refuse: (champ: string) => string | null // why the next action cannot be this champion
   us: { name: string; w: TeamWindow }
   them: { name: string; w: TeamWindow }
   league: League
@@ -24,7 +25,7 @@ interface Props {
   onChange: (g: PlannedGame) => void
 }
 
-export function LiveDraft({ game, n, gamesLeftAfter, taken, us, them, league, roles, names, onChange }: Props) {
+export function LiveDraft({ game, n, gamesLeftAfter, taken, refuse, us, them, league, roles, names, onChange }: Props) {
   const [entry, setEntry] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
@@ -58,12 +59,13 @@ export function LiveDraft({ game, n, gamesLeftAfter, taken, us, them, league, ro
     const name = findChampion(champ, names)
     setNote(null)
     if (!name) return setError(champ.trim() ? nameProblem(champ.trim(), names) : 'type a champion name first')
-    if (taken.has(name)) return setError(`${name} is not available in this game`)
+    const problem = refuse(name)
+    if (problem) return setError(problem)
     const next = applyLive(game, name, roles)
     if (typeof next === 'string') return setError(next)
     setError(null)
     setEntry('')
-    if (!roles[name]) setNote(`${name}: no games in this data, so there are no numbers for it${step?.type === 'pick' ? ' and its role is a guess. Set the role in the plan below, it will stay' : ''}.`)
+    if (!roles[name]) setNote(`${name}: no games in this data, so there are no numbers for it${step?.type === 'pick' && !taken.has(name) ? ' and its role is a guess. Set the role in the plan below, it will stay' : ''}.`)
     onChange(next)
   }
 

@@ -7,6 +7,7 @@ import {
   contributors,
   denialTable,
   lockedBefore,
+  logProblem,
   ownGames,
   pct,
   placePick,
@@ -143,6 +144,7 @@ export function Planner({ planKey, us, them, league, champions, names }: Props) 
         n={n}
         gamesLeftAfter={remaining}
         taken={unavailable}
+        refuse={(champ) => logProblem(plan, active, champ)}
         us={us}
         them={them}
         league={league}

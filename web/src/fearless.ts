@@ -168,6 +168,23 @@ export function takenIn(plan: SeriesPlan, index: number): Set<string> {
 }
 
 /**
+ * Why the next live action cannot be this champion, or null. One that stands in the team's own fields of the plan,
+ * typed in before it was logged, is what the coach expected: logging it confirms it.
+ */
+export function logProblem(plan: SeriesPlan, index: number, champ: string): string | null {
+  const g = plan.games[index]
+  if (!g.live || g.live.actions.length >= DRAFT_STEPS) return 'no draft action is open'
+  const from = lockedBefore(plan, index).get(champ)
+  if (from) return `${champ} is not available: picked in game ${from}`
+  if (g.live.actions.some((a) => a.champ === champ)) return `${champ} is already in this draft`
+  const { type, us } = stepAt(g.live.actions.length, g.live.weFirst)
+  const fields = { ourPicks: Object.values(g.us), theirPicks: Object.values(g.them), ourBans: g.usBans, theirBans: g.themBans }
+  const own = type === 'pick' ? (us ? 'ourPicks' : 'theirPicks') : us ? 'ourBans' : 'theirBans'
+  const elsewhere = Object.entries(fields).some(([field, champs]) => field !== own && champs.includes(champ))
+  return elsewhere ? `${champ} stands somewhere else in the plan below: clear it there first` : null
+}
+
+/**
  * Best role for each of a team's picks so far: the one-to-one assignment that fits how often each champion is
  * played in each role. Re-solved after every pick, so a flex pick moves when a later pick needs its role. Roles in
  * `fixed` were set by hand and stay. Null when the hand-set champions leave no role for the rest.
@@ -233,7 +250,10 @@ export const startLive = (g: PlannedGame, weFirst: boolean): PlannedGame => ({
 
 export const hasPlan = (g: PlannedGame) => picksOf(g).length > 0 || [...g.usBans, ...g.themBans].some(Boolean)
 
-/** Log the next draft action: a pick re-solves that side's roles except those set by hand, a ban fills the next slot. */
+/**
+ * Log the next draft action: a pick re-solves that side's roles except those set by hand, a ban fills the next slot. A
+ * champion typed into the plan before keeps its role or slot.
+ */
 export function applyLive(g: PlannedGame, champ: string, roles: Record<string, RoleCounts>): PlannedGame | string {
   const live = g.live
   if (!live) return 'live draft not started'
@@ -247,7 +267,7 @@ export function applyLive(g: PlannedGame, champ: string, roles: Record<string, R
     return { ...g, [team]: lineup, live: { ...live, actions: [...live.actions, { champ, target: role }] } }
   }
   const key = step.us ? 'usBans' : 'themBans'
-  const slot = g[key].findIndex((b) => !b)
+  const slot = g[key].includes(champ) ? g[key].indexOf(champ) : g[key].findIndex((b) => !b)
   if (slot < 0) return 'all ban slots are already filled'
   return {
     ...g,

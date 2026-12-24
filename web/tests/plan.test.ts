@@ -12,6 +12,7 @@ import {
   denialTable,
   emptyPlan,
   lockedBefore,
+  logProblem,
   ownGames,
   placePick,
   startLive,
@@ -110,6 +111,38 @@ test('a champion typed by hand is not replaced by a logged pick', () => {
   const full = applyLive(g, 'Gnar', roles) // five picks and a sixth name in the plan
   assert.match(String(full), /no role is left for Gnar/)
   assert.equal(typeof applyLive(placePick(g, 'us', 'SUP', ''), 'Gnar', roles), 'object')
+})
+
+test('a pick typed into the plan is accepted when it is logged, and keeps its role', () => {
+  const plan = emptyPlan()
+  plan.games[0].them.TOP = 'Ornn'
+  plan.games[1] = log(startLive(plan.games[1], true), ...BANS)
+  plan.games[1] = placePick(plan.games[1], 'us', 'MID', 'Rell') // a support, played mid today
+  plan.games[1] = placePick(plan.games[1], 'us', 'TOP', 'Ornn') // locked since game 1
+  plan.games[1] = placePick(plan.games[1], 'them', 'JNG', 'Vi')
+  assert.equal(logProblem(plan, 1, 'Rell'), null)
+  assert.equal(logProblem(plan, 1, 'Sion'), null)
+  assert.match(String(logProblem(plan, 1, 'Ornn')), /picked in game 1/)
+  assert.match(String(logProblem(plan, 1, 'Braum')), /already in this draft/)
+  assert.match(String(logProblem(plan, 1, 'Vi')), /clear it there first/) // it stands in their lineup, and this is our pick
+  plan.games[1] = log(plan.games[1], 'Rell')
+  assert.equal(plan.games[1].live?.actions.length, 7)
+  assert.equal(plan.games[1].us.MID, 'Rell')
+  assert.match(String(logProblem(plan, 1, 'Rell')), /already in this draft/)
+  assert.equal(logProblem(plan, 1, 'Vi'), null) // now it is their pick
+  plan.games[1] = log(plan.games[1], 'Vi', 'Jax', 'Azir')
+  assert.deepEqual([plan.games[1].us.MID, plan.games[1].them.JNG], ['Rell', 'Vi'])
+})
+
+test('a ban typed into the plan is accepted too, and stays in its slot', () => {
+  const plan = emptyPlan()
+  plan.games[0] = startLive(plan.games[0], true)
+  plan.games[0].usBans[2] = 'Vi'
+  assert.equal(logProblem(plan, 0, 'Vi'), null)
+  plan.games[0] = log(plan.games[0], 'Vi')
+  assert.deepEqual(plan.games[0].usBans, ['', '', 'Vi', '', ''])
+  assert.match(String(logProblem(plan, 0, 'Vi')), /already in this draft/)
+  assert.deepEqual(undoLive(plan.games[0], roles).usBans, ['', '', '', '', ''])
 })
 
 test('typing over a logged pick corrects the log, two roles can swap', () => {
