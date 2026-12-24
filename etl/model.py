@@ -8,9 +8,10 @@ An expected rate is the team's own rate pulled towards the current league rate:
 
     expected = (own picks + K * league rate) / (own open games + K)
 
-Recent series weigh more (half the weight every HALF_LIFE series). The constants were chosen on 2025 series only;
-etl/backtest.py reports how the result did on 2026 series. The web app repeats the same formulas in
-web/src/model.ts for live drafts; tests on both sides check them against one shared example.
+Recent series weigh more: the weight halves every HALF_LIFE series, in steps shared by at least two series, so the
+published sums cannot be taken apart into single series. The constants were chosen on 2025 series only; etl/backtest.py
+reports how the result did on 2026 series. The web app repeats the same formulas in web/src/model.ts for live drafts;
+tests on both sides check them against one shared example.
 """
 from __future__ import annotations
 
@@ -24,11 +25,12 @@ ROLES = ("TOP", "JNG", "MID", "BOT", "SUP")
 
 LEAGUE_DAYS = 30        # "the league now": all games of the 30 days before ...
 LEAGUE_MIN_GAMES = 60   # ... or the last 60 games when there are fewer
-HALF_LIFE = 3           # series: a series three back counts half
+HALF_LIFE = 3           # series: a series three back counts half; the weight changes in steps of this many series
 K_PICK = 15             # how many open games the league rate is worth for a player's champion
 K_BAN = 25              # the same for bans
 SOFT_PICK = 4           # keeps a league rate from jumping to 100% on a handful of open games
 SOFT_BAN = 2
+MIN_OPEN = 2            # a champion open in fewer games than this has no record of its own: the league rate stands
 LINE_MIN_OPEN = 4       # a line needs this many open games ...
 LINE_MIN_HITS = 3       # ... this many times it happened ...
 LINE_MIN_LIFT = 0.08    # ... and an expected rate this far above the league rate
@@ -64,6 +66,22 @@ def is_full(game: dict) -> bool:
     return len(game["draft"]) == 20
 
 
+def league_name(event: str) -> str:
+    """"LCS - Split 2 2026" -> "LCS". The LTA's joint events of North and South count as plain "LTA"."""
+    name = event.split(" - ")[0]
+    return "LTA" if name == "LTA Cross-Conference" else name
+
+
+def series_weights(n: int) -> list[float]:
+    """Weight of each of the last n series, newest first: the half-life curve, averaged over steps of HALF_LIFE series.
+    A last step of one series joins the step before it."""
+    last = max(0, (n - 2) // HALF_LIFE)
+    steps = [min(age // HALF_LIFE, last) for age in range(n)]
+    curve = [0.5 ** (age / HALF_LIFE) for age in range(n)]
+    mean = {s: sum(c for c, x in zip(curve, steps) if x == s) / steps.count(s) for s in set(steps)}
+    return [mean[s] for s in steps]
+
+
 @dataclass
 class League:
     """Counts over all teams in one stretch of games."""
@@ -73,6 +91,7 @@ class League:
     first: date | None = None
     last: date | None = None
     patches: Counter = field(default_factory=Counter)
+    names: Counter = field(default_factory=Counter)  # "LCS" -> games
     picks: dict[str, Counter] = field(default_factory=lambda: defaultdict(Counter))  # champ -> role -> picks
     closed: Counter = field(default_factory=Counter)  # champ -> team-games in which that team could not pick it
     bans: Counter = field(default_factory=Counter)
@@ -84,6 +103,7 @@ class League:
         self.first = min(self.first or g["day"], g["day"])
         self.last = max(self.last or g["day"], g["day"])
         self.patches[g["patch"]] += 1
+        self.names[league_name(g["event"])] += 1
         roles = {}
         for t in g["teams"]:
             self.team_games += 1
@@ -120,6 +140,7 @@ class League:
         return {
             "from": str(self.first), "to": str(self.last), "games": self.games, "team_games": self.team_games,
             "drafts": self.drafts, "patches": sorted((p for p in self.patches if p), key=patch_key),
+            "names": dict(self.names.most_common()),
             "picks": {c: dict(r) for c, r in sorted(self.picks.items())},
             "closed": dict(sorted(self.closed.items())), "bans": dict(sorted(self.bans.items())),
             "locked": dict(sorted(self.locked.items())),
@@ -175,6 +196,8 @@ class Tally:
         return self.n - self.closed[champ]
 
     def expected(self, champ: str, league_rate: float, k: float) -> float:
+        if self.open(champ) < MIN_OPEN:
+            return league_rate
         return (self.hits_w.get(champ, 0.0) + k * league_rate) / (self.nw - self.closed_w.get(champ, 0.0) + k)
 
 
@@ -187,8 +210,7 @@ class History:
         self.players: dict[str, Tally] = defaultdict(Tally)
         self.roles: dict[str, str] = {}
         self.names: dict[str, str] = {}
-        for age, s in enumerate(reversed(series)):
-            weight = 0.5 ** (age / HALF_LIFE)
+        for weight, s in zip(series_weights(len(series)), reversed(series)):
             for g in s.games:
                 raw = g.raw
                 for p in g.team["players"]:
@@ -315,7 +337,7 @@ COMFORT_TOP = 5         # a player's "comfort" champions: the five they played m
 COMFORT_SERIES = 15     # ... over their previous 15 series, never the series being measured
 COMFORT_MIN_GAMES = 10
 META_TOP = 25
-SHIFT_KEYS = ("comfort", "fresh", "meta", "meta_open", "ban_comfort", "early_support")
+SHIFT_KEYS = {"comfort": 5, "fresh": 5, "meta": 5, "meta_open": 1, "ban_comfort": 2, "early_support": 1}  # values per game
 
 
 def shift_rows(games_by_date: list[dict], leagues: Leagues) -> dict[tuple[str, str], dict]:
@@ -368,13 +390,17 @@ def shift_rows(games_by_date: list[dict], leagues: Leagues) -> dict[tuple[str, s
     return out
 
 
-def shift_sum(rows: list[tuple[int, dict]]) -> dict[str, dict[str, list[float]]]:
-    """(game number, metrics) rows -> game number -> metric -> [hits, out of]."""
+def shift_sum(rows: list[tuple[int, dict]], least: int = 1) -> dict[str, dict[str, list[float]]]:
+    """(game number, metrics) rows -> game number -> metric -> [hits, out of]. With `least`, a value from fewer games
+    than that, or small enough to come from one game, stays [0, 0]. A game number without any value is left out."""
     out: dict[str, dict[str, list[float]]] = {}
-    for number, row in rows:
-        at = out.setdefault(str(number), {k: [0, 0] for k in SHIFT_KEYS})
-        for key in SHIFT_KEYS:
-            hits, n = row.get(key, (0, 0))
-            at[key][0] += hits
-            at[key][1] += n
-    return dict(sorted(out.items()))
+    for number in sorted({n for n, _ in rows}):
+        at = {}
+        for key, per_game in SHIFT_KEYS.items():
+            values = [row[key] for n, row in rows if n == number and row.get(key, (0, 0))[1]]
+            total = sum(n for _, n in values)
+            enough = len(values) >= least and (least == 1 or total > per_game)
+            at[key] = [sum(h for h, _ in values), total] if enough else [0, 0]
+        if any(n for _, n in at.values()):
+            out[str(number)] = at
+    return out

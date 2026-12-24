@@ -3,8 +3,10 @@
 For each team and each series with 15 earlier ones, the team's past and the league of the previous 30 days give the
 advice, and the series itself gives the answer. Constants were chosen on 2025 series; 2026 is the check.
 
-Tested here: the ranking of the next pick and ban in the live draft (against version 1 of this app and against the
-league alone), the expected rates, the tendency lines, and the claims version 1 made that did not survive.
+Tested here: the four lists of the live draft (their pick, their ban, our pick, our ban) against the league alone and,
+for the first two, version 1 of this app; the expected rates for picks and bans; ten names before a draft; the
+tendency lines; and the claims version 1 made that did not survive. Not tested, because it is not a forecast: the
+record of a window by game number. "Net" in the denial table is a subtraction of two tested rates, not a tested advice.
 
 Usage: python3 etl/backtest.py   -> prints the results and writes web/public/data/backtest.json (statistics only)
 """
@@ -16,6 +18,7 @@ import math
 import statistics
 import sys
 from collections import Counter, defaultdict
+from datetime import timedelta
 
 import model
 from aggregate import LONG_SERIES, MIN_SERIES, ROOT, load_games, series_by_team
@@ -96,12 +99,21 @@ def v1_next_pick(v1: dict, open_players: list[str], taken) -> dict[str, float]:
 
 # ---- Tests ------------------------------------------------------------------------------------------------------
 
+DENIAL_WEIGHT = 0.5  # as in web/src/fearless.ts: our pick counts half of what it takes from their later games
+
+
 def period(day) -> str:
     return "check" if day.year == CHECK_YEAR else "train"
 
 
 def test_drafts(teams, leagues) -> dict:
-    """Replay every draft action of a team: was the real pick or ban among the first 1, 3, 5, 8 options?"""
+    """Replay every draft action of a team: was the real pick or ban among the first 1, 3, 5, 8 options?
+
+    "pick" and "ban" are the lists for the team as the opponent. "our pick" and "our ban" are the lists for the same
+    actions seen from the team itself; they also need the enemy's history, so they cover fewer games."""
+    place = {(t, s.series_id): i for t, series in teams.items() for i, s in enumerate(series)}
+    calib_bans: dict[tuple, Share] = defaultdict(Share)
+    names_listed: dict[tuple, Share] = defaultdict(Share)
     hits: dict[tuple, Counter] = defaultdict(Counter)
     calib: dict[tuple, Share] = defaultdict(Share)
     cover: dict[tuple, Share] = defaultdict(Share)
@@ -112,6 +124,16 @@ def test_drafts(teams, leagues) -> dict:
             when, league = period(day), leagues.before(day)
             history = History(team_id, series[i - DEFAULT_SERIES:i])
             empty = History(team_id, [])
+            # The app cannot know the day of the next series or its lineup: its league ends with the opponent's last
+            # series, and it takes the five players of the last game.
+            before_now = series[i - 1].games[-1]
+            app_league = leagues.before(before_now.raw["day"] + timedelta(days=1))
+            app_players = [(p["role"], p["id"]) for p in before_now.team["players"]]
+            app_scores = model.player_scores(history, app_league, app_players)
+            enemy = series[i].opponent["id"]
+            at = place.get((enemy, series[i].series_id), 0)
+            their_history = History(enemy, teams[enemy][at - DEFAULT_SERIES:at]) if at >= LONG_SERIES else None
+            best_of = int(series[i].format.rsplit("-", 1)[-1])
             for g in series[i].games:
                 raw = g.raw
                 v1 = v1_scores(series[i - LONG_SERIES:i], g.number)
@@ -131,45 +153,78 @@ def test_drafts(teams, leagues) -> dict:
                 late = str(min(g.number, 4))
                 cover[when, late, "own"].add(len(actual & set(model.ranked(own, 10))), 5)
                 cover[when, late, "model"].add(len(actual & set(model.ranked(before, 10))), 5)
+                league_only = model.next_pick(base, UniformSlots(league), model.ROLES, 0, raw["locked"])
+                cover[when, late, "league"].add(len(actual & set(model.ranked(league_only, 10))), 5)
+                played = Counter(c for pool in v1["pools"].values() for c in pool.elements() if c not in raw["locked"])
+                cover[when, late, "played"].add(len(actual & set(model.ranked(played, 10))), 5)
+                names_listed[when, late].add(min(len(own), 10))
                 for c in model.ranked(before, 5):
                     if c not in raw["closed"][team_id]:
                         left_open[when].add(c in actual, expected=before[c])
 
                 if not g.full_draft:
                     continue
-                taken, mine = set(raw["locked"]), []
+                bans = {a["champ"] for a in g.bans(team_id)}
+                for c, x in model.next_ban(history, league, raw["locked"]).items():
+                    calib_bans[when, sum(x >= b for b in BINS)].add(c in bans, expected=x)
+
+                if their_history:
+                    enemies = [(p["role"], p["id"]) for p in g.opp["players"]]
+                    their_scores = model.player_scores(their_history, league, enemies)
+                    their_base = model.player_scores(History(enemy, []), league, enemies)
+                taken, mine, theirs = set(raw["locked"]), [], []
+                flat = UniformSlots(league)
                 for a in raw["draft"]:
                     if a["team"] == team_id:
+                        ours = {}
                         if a["type"] == "pick":
                             open_roles = [r for r in model.ROLES if r not in model.assign_roles(mine, league)]
                             options = {
                                 "v1": v1_next_pick(v1, [by_role[r] for r in open_roles], taken),
                                 "league": model.next_pick(base, league, open_roles, a["seq"], taken),
                                 "model": model.next_pick(scores, league, open_roles, a["seq"], taken),
+                                "as_app": model.next_pick(app_scores, app_league, open_roles, a["seq"], taken),
                             }
+                            if their_history:
+                                later = (model.next_pick(their_scores, flat, model.ROLES, 0, taken)
+                                         if g.number < best_of else {})
+                                own_rates = model.next_pick(scores, flat, open_roles, 0, taken)
+                                ours = {"league": model.next_pick(base, flat, open_roles, 0, taken),
+                                        "model": {c: x + DENIAL_WEIGHT * later.get(c, 0.0) for c, x in own_rates.items()}}
                             mine.append(a["champ"])
                         else:
                             options = {
                                 "v1": {c: k for c, k in v1["bans"].items() if c not in taken},
                                 "league": model.next_ban(empty, league, taken),
                                 "model": model.next_ban(history, league, taken),
+                                "as_app": model.next_ban(history, app_league, taken),
                             }
-                        for name, option in options.items():
-                            first = model.ranked(option, TOPS[-1])
-                            for key in ((when, a["type"], name, "all"), (when, a["type"], name, late)):
-                                hits[key]["n"] += 1
-                                for t in TOPS:
-                                    hits[key][t] += a["champ"] in first[:t]
+                            if their_history:
+                                left = [r for r in model.ROLES if r not in model.assign_roles(theirs, league)]
+                                ours = {"league": model.next_pick(their_base, flat, left, 0, taken),
+                                        "model": model.next_pick(their_scores, flat, left, 0, taken)}
+                        for kind, lists in ((a["type"], options), (f"our {a['type']}", ours)):
+                            for name, option in lists.items():
+                                first = model.ranked(option, TOPS[-1])
+                                for key in ((when, kind, name, "all"), (when, kind, name, late)):
+                                    hits[key]["n"] += 1
+                                    for t in TOPS:
+                                        hits[key][t] += a["champ"] in first[:t]
+                    elif a["type"] == "pick":
+                        theirs.append(a["champ"])
                     taken.add(a["champ"])
-    out: dict = {"next": {}, "calibration": {}, "cover": {}, "left_open": {k: s.to_json() for k, s in left_open.items()}}
+    out: dict = {"next": {}, "calibration": {}, "calibration_bans": {}, "cover": {}, "left_open": {k: s.to_json() for k, s in left_open.items()}}
     for (when, kind, name, game), h in sorted(hits.items()):
         node = out["next"].setdefault(when, {}).setdefault(kind, {}).setdefault(game, {})
         node["n"] = h["n"]
         node[name] = [round(h[t] / h["n"], 4) for t in TOPS]
-    for (when, _), s in sorted(calib.items()):
-        out["calibration"].setdefault(when, []).append(s.to_json())
+    for name, table in (("calibration", calib), ("calibration_bans", calib_bans)):
+        for (when, _), s in sorted(table.items()):
+            out[name].setdefault(when, []).append(s.to_json())
     for (when, game, name), s in sorted(cover.items()):
         out["cover"].setdefault(when, {}).setdefault(game, {})[name] = s.to_json()
+    for (when, game), s in names_listed.items():
+        out["cover"][when][game]["own"]["names"] = round(s.hits / s.n, 1)  # fewer than ten late in a series
     return out
 
 
@@ -347,16 +402,19 @@ def report(r: dict) -> None:
     p = lambda x: f"{100 * x:.1f}%"
     for when in ("train", "check"):
         print(f"\n== {'2025, used to choose the constants' if when == 'train' else '2026, the check'}")
-        for kind in ("pick", "ban"):
+        names = (("v1", "version 1"), ("league", "league"), ("model", "now"), ("as_app", "with the app's league and lineup"))
+        for kind in ("pick", "ban", "our pick", "our ban"):
             for game, row in r["drafts"]["next"][when][kind].items():
-                print(f"next {kind}, game {game:3} n={row['n']:5}  in the first 8: version 1 {p(row['v1'][3])}, "
-                      f"league {p(row['league'][3])}, now {p(row['model'][3])}   (first 3: {p(row['v1'][1])} / "
-                      f"{p(row['league'][1])} / {p(row['model'][1])})")
-        print("expected -> happened:", "  ".join(f"{p(b['expected'])}->{p(b['rate'])} (n {b['n']})"
-                                                for b in r["drafts"]["calibration"][when]))
+                print(f"{kind}, game {game:3} n={row['n']:5}  in the first 8: "
+                      + ", ".join(f"{label} {p(row[k][3])}" for k, label in names if k in row)
+                      + "   (first 3: " + " / ".join(p(row[k][1]) for k, _ in names if k in row) + ")")
+        for name in ("calibration", "calibration_bans"):
+            print(f"{name}, expected -> happened:", "  ".join(f"{p(b['expected'])}->{p(b['rate'])} (n {b['n']})"
+                                                             for b in r["drafts"][name][when]))
         for game, row in r["drafts"]["cover"][when].items():
-            print(f"ten names before game {game}: own history {p(row['own']['rate'])}, now {p(row['model']['rate'])} "
-                  f"of the five picks (n {row['own']['n']})")
+            print(f"ten names before game {game}: now {p(row['model']['rate'])}, league alone {p(row['league']['rate'])}, "
+                  f"own most played still open {p(row['played']['rate'])}, own picks at that game number "
+                  f"{p(row['own']['rate'])} ({row['own']['names']} names) of the five picks (n {row['own']['n']})")
         lo = r["drafts"]["left_open"][when]
         print(f"first five names, left open: picked {p(lo['rate'])}, expected {p(lo['expected'])} (n {lo['n']})")
         for part in ("kinds", "status"):

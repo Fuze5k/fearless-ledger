@@ -89,10 +89,28 @@ class Expected(unittest.TestCase):
     def test_closed_games_do_not_count_against_a_champion(self):
         t = model.Tally()
         t.add(["Jax"], [], 1.0)
+        t.add(["Jax"], [], 1.0)
         before = t.expected("Jax", 0.2, 15)
         t.add(["Gnar"], ["Jax"], 1.0)
         self.assertEqual(t.expected("Jax", 0.2, 15), before)
-        self.assertEqual(t.open("Jax"), 1)
+        self.assertEqual(t.open("Jax"), 2)
+
+    def test_one_open_game_is_no_record(self):
+        t = model.Tally()
+        t.add(["Jax"], [], 1.0)
+        t.add(["Gnar"], ["Jax"], 1.0)
+        self.assertEqual(t.expected("Jax", 0.2, 15), 0.2)
+
+
+class Weights(unittest.TestCase):
+    def test_half_every_three_series_and_never_one_series_alone(self):
+        for n in range(2, 45):
+            w = model.series_weights(n)
+            self.assertEqual(w, sorted(w, reverse=True))
+            self.assertGreaterEqual(min(w.count(x) for x in w), 2, n)  # a weight of its own would name the series
+            if n >= 8:
+                self.assertAlmostEqual(w[3] / w[0], 0.5)
+        self.assertAlmostEqual(sum(model.series_weights(8)), sum(0.5 ** (a / 3) for a in range(8)))
 
 
 class Lines(unittest.TestCase):
@@ -144,9 +162,11 @@ class Shift(unittest.TestCase):
         self.assertEqual(rows["s11-1", "B"]["comfort"], (5, 5))
 
     def test_sums_by_game_number(self):
-        total = model.shift_sum([(1, {"comfort": (2, 5)}), (1, {"comfort": (4, 5)}), (2, {"comfort": (0, 5)})])
+        rows = [(1, {"comfort": (2, 5)}), (1, {"comfort": (4, 5)}), (2, {"comfort": (0, 5)})]
+        total = model.shift_sum(rows)
         self.assertEqual(total["1"]["comfort"], [6, 10])
         self.assertEqual(total["2"]["comfort"], [0, 5])
+        self.assertEqual(list(model.shift_sum(rows, 2)), ["1"])  # game 2 was played once: nothing to publish
 
 
 class Ranking(unittest.TestCase):
@@ -185,10 +205,14 @@ class Backtest(unittest.TestCase):
         games = model.prepare(made_up.season(120))
         teams = aggregate.series_by_team(games)
         leagues = model.Leagues(games)
-        out = backtest.test_drafts(teams, leagues)["next"]["train"]
+        result = backtest.test_drafts(teams, leagues)
+        out = result["next"]["train"]
         self.assertGreater(out["ban"]["all"]["n"], 100)
-        for kind in ("pick", "ban"):
-            for name in ("v1", "league", "model"):
+        self.assertGreater(out["our ban"]["all"]["n"], 100)
+        self.assertEqual(set(result["cover"]["train"]["1"]), {"model", "league", "played", "own"})
+        for kind, names in (("pick", ("v1", "league", "model", "as_app")), ("ban", ("v1", "league", "model", "as_app")),
+                            ("our pick", ("league", "model")), ("our ban", ("league", "model"))):
+            for name in names:
                 hits = out[kind]["all"][name]
                 self.assertEqual(hits, sorted(hits))  # the first 8 options contain the first 3
                 self.assertLessEqual(hits[-1], 1)
@@ -221,6 +245,70 @@ class Aggregate(unittest.TestCase):
         window = aggregate.team_window("A", self.series[-8:], league, "x", shifts, {})
         self.assertNotIn("results_with", window)
         self.assertEqual({"champ", "k", "open", "kw", "ow"}, set(window["players"][0]["champs"][0]))
+
+    def test_a_team_keeps_its_conference_after_a_joint_event(self):
+        for s, event in zip(self.series[-2:], ("LTA South - Split 3", "LTA Cross-Conference - Championship")):
+            s.event = event
+        self.assertEqual(aggregate.league_of(self.series), "LTA South")
+
+
+class NothingRestsOnOneGame(unittest.TestCase):
+    """The licence point: an entry of the hosted JSON that rests on one game is that game's draft, not a statistic."""
+
+    def profile(self, series, **window) -> dict:
+        games = model.prepare(made_up.season())
+        leagues = model.Leagues(games)
+        shifts = model.shift_rows(games, leagues)
+        made = aggregate.team_window("A", series, leagues.before(date(2030, 3, 1)), "x", shifts, {})
+        return json.loads(json.dumps({"name": "A", "windows": {"recent": {**made, **window}}}))
+
+    def setUp(self):
+        self.series = aggregate.series_by_team(model.prepare(made_up.season()))["A"][-8:]
+
+    def test_a_game_number_played_once_is_left_out(self):
+        thirds = [s for s in self.series if len(s.games) == 3]
+        for s in thirds[1:]:
+            s.games.pop()  # one game 3 is left in the window
+        window = self.profile(self.series)["windows"]["recent"]
+        self.assertEqual(set(window["by_game_number"]), {"1", "2"})
+        self.assertEqual(set(window["shift"]), {"1", "2"})
+        for p in window["players"]:
+            self.assertNotIn("3", p["comfort"])
+        self.assertEqual(aggregate.thin_entries(self.profile(self.series)), [])
+
+    def test_only_champions_seen_twice_are_listed_by_game_number(self):
+        for g in self.profile(self.series)["windows"]["recent"]["by_game_number"].values():
+            self.assertTrue(all(k >= 2 for _, k in g["picks"] + g["bans"]))
+
+    def test_the_check_finds_a_planted_entry(self):
+        ok = self.profile(self.series)
+        w = ok["windows"]["recent"]
+        self.assertEqual(aggregate.thin_entries(ok), [])
+        one = {"games": 1, "drafts": 1, "picks": [["Jax", 1]], "bans": []}
+        row = {"champ": "Jax", "k": 1, "open": 1, "kw": 1, "ow": 1}
+        for planted in ({"by_game_number": {**w["by_game_number"], "5": one}},
+                        {"shift": {**w["shift"], "5": {"comfort": [1, 5]}}},
+                        {"players": [{**w["players"][0], "comfort": {"5": [1, 1]}}]},
+                        {"players": [{**w["players"][0], "champs": [row]}]},
+                        {"bans": {**w["bans"], "champs": [row]}},
+                        {"lines": [{"champ": "Jax", "track": [1, 1]}]}, {"series": 2}):
+            self.assertTrue(aggregate.thin_entries({"name": "A", "windows": {"recent": {**w, **planted}}}), planted)
+
+    def test_windows_that_differ_by_one_game_are_not_both_offered(self):
+        """Subtracting one from the other would give that game back."""
+        season = aggregate.series_by_team(model.prepare(made_up.season()))["A"]
+        self.assertFalse(aggregate.apart(season[-8:], [*season[-8:-1], aggregate.Series(**{
+            **vars(season[-1]), "games": season[-1].games[:-1]})]))
+        self.assertTrue(aggregate.apart(season[-8:], season[-8:]))
+        self.assertTrue(aggregate.apart(season[-8:], season[-15:]))
+
+    def test_built_files(self):
+        """The files that would be published, when they have been built on this machine."""
+        files = sorted((aggregate.ROOT / "web" / "public" / "data" / "teams").glob("*.json"))
+        if not files:
+            self.skipTest("no built data")
+        for f in files:
+            self.assertEqual(aggregate.thin_entries(json.loads(f.read_text(encoding="utf-8"))), [], f.name)
 
 
 def parity() -> dict:
