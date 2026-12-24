@@ -5,6 +5,7 @@ import { ROLES, type League, type PlayerPool, type Role, type RoleCounts, type T
 
 export type Side = 'blue' | 'red'
 export type Lineup = Record<Role, string>
+export type Team = 'us' | 'them'
 
 export interface PlannedGame {
   side: Side | null
@@ -22,12 +23,14 @@ export interface PlannedGame {
 export interface LiveDraft {
   weFirst: boolean
   actions: { champ: string; target: Role | number }[]
+  fixed?: Partial<Record<Team, Partial<Lineup>>> // roles the coach set by hand: later picks do not move them
 }
 
 export interface SeriesPlan {
   format: 3 | 5
   games: PlannedGame[]
   example?: number[] // games (0-based) still as the app made them up, see example.ts
+  started?: boolean // the coach asked for an empty plan, so an empty one is kept
 }
 
 export const emptyLineup = (): Lineup => ({ TOP: '', JNG: '', MID: '', BOT: '', SUP: '' })
@@ -44,6 +47,20 @@ export const emptyGame = (): PlannedGame => ({
 })
 
 export const emptyPlan = (): SeriesPlan => ({ format: 5, games: Array.from({ length: 5 }, emptyGame) })
+
+/** Nothing entered: no picks, bans, notes, side, result or live draft. */
+export const isEmptyGame = (g: PlannedGame) => !hasPlan(g) && !g.note && !g.side && !g.played && !g.live
+
+/** Games the coach filled in, as opposed to the ones the app made up. */
+export const ownGames = (p: SeriesPlan): number[] => p.games.map((_, i) => i).filter((i) => !p.example?.includes(i) && !isEmptyGame(p.games[i]))
+
+/** Clear the made-up games only. Whatever the coach entered in other games stays. */
+export const clearExample = (p: SeriesPlan): SeriesPlan => ({
+  ...p,
+  games: p.games.map((g, i) => (p.example?.includes(i) ? emptyGame() : g)),
+  example: [],
+  started: true,
+})
 
 const picksOf = (g: PlannedGame): string[] => [...ROLES.map((r) => g.us[r]), ...ROLES.map((r) => g.them[r])].filter(Boolean)
 
@@ -102,6 +119,7 @@ export interface DenialRow {
   champ: string
   denial: number // how often we expect them to pick it in a game where it is open
   cost: number // the same for our own players
+  net: number // denial minus cost
   theirs: TeamPick['by']
   ours: TeamPick['by']
 }
@@ -113,7 +131,10 @@ export interface DenialRow {
 export function denialTable(them: PlayerPool[], us: PlayerPool[], league: League, locked: Set<string>): DenialRow[] {
   const ours = new Map(teamPicks(us, league, locked).map((r) => [r.champ, r]))
   return teamPicks(them, league, locked)
-    .map((r) => ({ champ: r.champ, denial: r.rate, cost: ours.get(r.champ)?.rate ?? 0, theirs: r.by, ours: ours.get(r.champ)?.by ?? [] }))
+    .map((r) => {
+      const cost = ours.get(r.champ)?.rate ?? 0
+      return { champ: r.champ, denial: r.rate, cost, net: r.rate - cost, theirs: r.by, ours: ours.get(r.champ)?.by ?? [] }
+    })
     .sort((a, b) => b.denial - a.denial || a.cost - b.cost)
 }
 
@@ -142,15 +163,20 @@ export const stepAt = (i: number, weFirst: boolean): Step => ({ seq: i + 1, type
 export function takenIn(plan: SeriesPlan, index: number): Set<string> {
   const g = plan.games[index]
   return new Set(
-    [...lockedBefore(plan, index).keys(), ...picksOf(g), ...g.usBans, ...g.themBans].filter(Boolean),
+    [...lockedBefore(plan, index).keys(), ...picksOf(g), ...g.usBans, ...g.themBans, ...(g.live?.actions ?? []).map((a) => a.champ)].filter(Boolean),
   )
 }
 
 /**
  * Best role for each of a team's picks so far: the one-to-one assignment that fits how often each champion is
- * played in each role. Re-solved after every pick, so a flex pick moves when a later pick needs its role.
+ * played in each role. Re-solved after every pick, so a flex pick moves when a later pick needs its role. Roles in
+ * `fixed` were set by hand and stay. Null when the hand-set champions leave no role for the rest.
  */
-export function assignRoles(champs: string[], roles: Record<string, RoleCounts>): Lineup {
+export function assignRoles(champs: string[], roles: Record<string, RoleCounts>, fixed: Partial<Lineup> = {}): Lineup | null {
+  const lineup: Lineup = { ...emptyLineup(), ...fixed }
+  const open = ROLES.filter((r) => !lineup[r])
+  const free = champs.filter((c) => !Object.values(fixed).includes(c))
+  if (free.length > open.length) return null
   const share = (c: string, r: Role) => {
     const counts = roles[c] ?? {}
     const total = Object.values(counts).reduce((x, y) => x + (y ?? 0), 0)
@@ -159,21 +185,41 @@ export function assignRoles(champs: string[], roles: Record<string, RoleCounts>)
   let best: Role[] = []
   let bestScore = -1
   const walk = (i: number, used: Role[], score: number) => {
-    if (i === champs.length) {
+    if (i === free.length) {
       if (score > bestScore) [best, bestScore] = [used, score]
       return
     }
-    for (const r of ROLES) if (!used.includes(r)) walk(i + 1, [...used, r], score + share(champs[i], r))
+    for (const r of open) if (!used.includes(r)) walk(i + 1, [...used, r], score + share(free[i], r))
   }
   walk(0, [], 0)
-  const lineup = emptyLineup()
-  champs.forEach((c, i) => (lineup[best[i]] = c))
+  free.forEach((c, i) => (lineup[best[i]] = c))
   return lineup
 }
 
 /** The champions one side has picked so far in the live draft, in draft order. */
 const livePicks = (live: LiveDraft, us: boolean) =>
   live.actions.filter((_, i) => stepAt(i, live.weFirst).type === 'pick' && stepAt(i, live.weFirst).us === us).map((a) => a.champ)
+
+/**
+ * Put a champion into a role by hand ('' clears it). A champion that already stands in another role of the team moves:
+ * the two roles swap. During a live draft the role stays as set when later picks are logged, and typing over a logged
+ * pick corrects the log.
+ */
+export function placePick(g: PlannedGame, team: Team, role: Role, champ: string): PlannedGame {
+  const lineup = { ...g[team] }
+  const before = lineup[role]
+  const from = champ ? ROLES.find((r) => r !== role && lineup[r] === champ) : undefined
+  if (from) lineup[from] = before
+  lineup[role] = champ
+  if (!g.live) return { ...g, [team]: lineup }
+  const fixed = { ...g.live.fixed?.[team] }
+  if (from) delete fixed[from]
+  if (champ) fixed[role] = champ
+  else delete fixed[role]
+  const corrects = champ && !from && livePicks(g.live, team === 'us').includes(before)
+  const actions = corrects ? g.live.actions.map((a) => (a.champ === before ? { ...a, champ } : a)) : g.live.actions
+  return { ...g, [team]: lineup, live: { ...g.live, actions, fixed: { ...g.live.fixed, [team]: fixed } } }
+}
 
 /** Start logging a game's real draft. It replaces the planned picks and bans of that game. */
 export const startLive = (g: PlannedGame, weFirst: boolean): PlannedGame => ({
@@ -187,7 +233,7 @@ export const startLive = (g: PlannedGame, weFirst: boolean): PlannedGame => ({
 
 export const hasPlan = (g: PlannedGame) => picksOf(g).length > 0 || [...g.usBans, ...g.themBans].some(Boolean)
 
-/** Log the next draft action: a pick re-solves that side's roles, a ban fills the next ban slot. */
+/** Log the next draft action: a pick re-solves that side's roles except those set by hand, a ban fills the next slot. */
 export function applyLive(g: PlannedGame, champ: string, roles: Record<string, RoleCounts>): PlannedGame | string {
   const live = g.live
   if (!live) return 'live draft not started'
@@ -195,7 +241,8 @@ export function applyLive(g: PlannedGame, champ: string, roles: Record<string, R
   const step = stepAt(live.actions.length, live.weFirst)
   if (step.type === 'pick') {
     const team = step.us ? 'us' : 'them'
-    const lineup = assignRoles([...livePicks(live, step.us), champ], roles)
+    const lineup = assignRoles([...livePicks(live, step.us), champ], roles, live.fixed?.[team])
+    if (!lineup) return `no role is left for ${champ}: clear a champion that was typed into the plan by hand`
     const role = ROLES.find((r) => lineup[r] === champ) as Role
     return { ...g, [team]: lineup, live: { ...live, actions: [...live.actions, { champ, target: role }] } }
   }
@@ -220,7 +267,10 @@ export function undoLive(g: PlannedGame, roles: Record<string, RoleCounts>): Pla
     const key = step.us ? 'usBans' : 'themBans'
     return { ...g, [key]: g[key].map((b, i) => (i === last.target && b === last.champ ? '' : b)), live: rest }
   }
-  return { ...g, [step.us ? 'us' : 'them']: assignRoles(livePicks(rest, step.us), roles), live: rest }
+  const team = step.us ? 'us' : 'them'
+  const fixed = Object.fromEntries(Object.entries(live.fixed?.[team] ?? {}).filter(([, c]) => c !== last.champ)) as Partial<Lineup>
+  if (live.fixed) rest.fixed = { ...live.fixed, [team]: fixed }
+  return { ...g, [team]: assignRoles(livePicks(rest, step.us), roles, fixed) ?? g[team], live: rest }
 }
 
 export interface Option {
@@ -232,10 +282,16 @@ export interface Option {
 
 const DENIAL_WEIGHT = 0.5 // our picks: what we play counts in full, what it takes from them counts half
 
-/** "Quid 5 of 11 open, league 22%": the player's record in the window, and the league's rate for the role. */
-export const evidence = (b: TeamPick['by'][number]) => `${b.player} ${b.hits} of ${b.open} open, league\u00a0${pct(b.league)}`
+const SMALLEST_SHARE = 0.01 // a player who adds less than this to a summed rate is not listed
 
-const players = (r: TeamPick) => r.by.filter((b) => b.rate >= 0.02).slice(0, 2).map(evidence)
+/** "5 of 11 open": the record in the window. One open game is no record, so the data does not have it. */
+export const openRecord = (b: { hits: number; open: number }) => (b.open ? `${b.hits} of ${b.open} open` : 'open once or never')
+
+/** "Quid 24%: 5 of 11 open, league 22%": what one player adds to the rate, and what that rests on. */
+export const evidence = (b: TeamPick['by'][number]) => `${b.player} ${pct(b.rate)}: ${openRecord(b)}, league\u00a0${pct(b.league)}`
+
+/** Everybody a summed rate is made of, so that the shares add up to the number above them. */
+export const contributors = (by: TeamPick['by']): string[] => by.filter((b, i) => !i || b.rate >= SMALLEST_SHARE).map(evidence)
 
 /**
  * Options for the next draft action, each with the evidence behind it. They highlight; the coach decides.
@@ -263,13 +319,13 @@ export function suggest(
   }
   const theirs = teamPicks(them.players.filter((p) => !g.them[p.role]), league, taken, step.us ? undefined : step.seq)
   if (!step.us || step.type === 'ban') {
-    return theirs.slice(0, top).map((r) => ({ champ: r.champ, score: r.weight, rate: r.rate, why: players(r) }))
+    return theirs.slice(0, top).map((r) => ({ champ: r.champ, score: r.weight, rate: r.rate, why: contributors(r.by) }))
   }
   const later = new Map(gamesLeftAfter > 0 ? teamPicks(them.players, league, taken).map((r) => [r.champ, r.rate]) : [])
   return teamPicks(us.players.filter((p) => !g.us[p.role]), league, taken)
     .map((r) => {
       const denies = later.get(r.champ) ?? 0
-      const why = players(r)
+      const why = contributors(r.by)
       if (denies >= 0.05) why.push(`they would take it ${pct(denies)} later on`)
       return { champ: r.champ, score: r.rate + DENIAL_WEIGHT * denies, rate: r.rate, why }
     })

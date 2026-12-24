@@ -1,17 +1,19 @@
+import type { ReactNode } from 'react'
 import { pct } from './fearless'
-import { lineText, lineWindow, splitLines, trackText, type Subject } from './lines'
+import { lineText, lineWindow, splitLines, type Subject } from './lines'
 import { banExpected, playerExpected } from './model'
-import { fmtDate, record } from './shared'
+import { single } from './rows'
+import { count, fmtDate, leagueText, patchText, record } from './shared'
 import { ShiftCharts, ShiftRows } from './shift'
-import { GAME_NUMBERS, shiftHeadline } from './shiftText'
+import { GAME_NUMBERS, share, shiftHeadline } from './shiftText'
+import { ThreeThings } from './ThreeThings'
+import { trackText } from './track'
 import { Trust } from './Trust'
-import type { Backtest, Counted, DataIndex, League, Line, PlayerPool, TeamWindow } from './types'
+import type { Backtest, Counted, DataIndex, League, Line, PlayerPool, ShiftRow, TeamWindow } from './types'
 import { Card, ChampCount, ChampIcon, ExpectedList } from './ui'
 
-const REPEATS = 2 // a champion seen once at a game number says nothing about the next series
-
 function Repeats({ items, of }: { items: Counted; of: number }) {
-  const rows = items.filter(([, k]) => k >= REPEATS).slice(0, 4)
+  const rows = items.slice(0, 4) // the data lists only champions seen at least twice
   if (!rows.length) return <p className="empty">nothing twice</p>
   return (
     <ul className="count-list">
@@ -44,14 +46,14 @@ function Lines({ rows, subject }: { rows: Line[]; subject: Subject }) {
         <tr>
           <th>What sets {subject === 'self' ? 'us' : 'them'} apart</th>
           <th>In this window</th>
-          <th>League now</th>
-          <th>
+          <th>League</th>
+          <th className="track-cell">
             <span className="legend">
               <i className="k-league" /> league <i className="k-expected" /> expect <i className="k-seen" /> window
             </span>
           </th>
           <th>Expect next</th>
-          <th>After earlier calls</th>
+          <th>When we called it before</th>
         </tr>
       </thead>
       <tbody>
@@ -81,23 +83,22 @@ function Lines({ rows, subject }: { rows: Line[]; subject: Subject }) {
 }
 
 function Player({ p, league }: { p: PlayerPool; league: League }) {
-  const once = p.champs.filter((c) => c.k === 1).length
-  const used = p.champs.filter((c) => c.k > 0).length
   return (
     <div className="pool">
       <h4>
         <span className="role">{p.role}</span> {p.name}
       </h4>
       <p className="gn-meta">
-        {p.n} games, {used} champions, {once} of them once
+        {count(p.n, 'game')}, {count(p.used, 'champion')}
+        {p.once > 0 && `, ${p.once} of them once`}
       </p>
-      <ExpectedList rows={playerExpected(p, league).slice(0, 6)} who={p.name} />
+      <ExpectedList rows={single(playerExpected(p, league).slice(0, 6))} />
       <h5>Picks from their own top five</h5>
       <div className="comfort-strip">
         {GAME_NUMBERS.map((n) => {
           const v = p.comfort[n]
           return (
-            <span key={n} className={v && v[1] >= 3 ? '' : 'thin'}>
+            <span key={n} className={v ? '' : 'thin'} title={v ? '' : 'too few games'}>
               <small>G{n}</small> {v ? `${v[0]}/${v[1]}` : '-'}
             </span>
           )
@@ -114,15 +115,28 @@ interface Props {
   backtest: Backtest | null
   name: string
   subject: Subject
+  /** The next longer window, for a sentence about late games when this one has too few of them. */
+  longer: { shift: Record<string, ShiftRow>; label: string } | null
+  us: { name: string; players: PlayerPool[] } | null
 }
 
-export function ScoutView({ w, league, index, backtest, name, subject }: Props) {
+export function ScoutView({ w, league, index, backtest, name, subject, longer, us }: Props) {
   const { shown, failed } = splitLines(w.lines)
   const season = w.to.slice(0, 4)
   const curve = index.shift[season]
-  const headline = shiftHeadline(w.shift, curve, name)
-  const side = w.results_by
-  const drafts = side.first_pick[0] + side.second_pick[0]
+  const own = shiftHeadline(w.shift, curve, name, season)
+  const wider = !own && longer && shiftHeadline(longer.shift, curve, name, season)
+  const all = (n: string) => pct(share(curve[n]?.comfort) ?? 0)
+  const headline: ReactNode = own ?? (wider ? (
+    <>
+      Too few late games in this window, so this is the {longer?.label}. {wider}
+    </>
+  ) : (
+    <>
+      Too few late games of {name} for a number of their own. All teams in {season}: <b>{all('1')}</b> of picks come from a player's own top five in game 1, <b>{all('3')}</b> in game 3,{' '}
+      <b>{all('5')}</b> in game 5.
+    </>
+  ))
   return (
     <div className="scout">
       <div className="summary">
@@ -131,36 +145,38 @@ export function ScoutView({ w, league, index, backtest, name, subject }: Props) 
           {name}
         </h2>
         <p>
-          {w.series} series ({record(w.series_won, w.series_lost, w.series)}), {w.games} games, {fmtDate(w.from)} to {fmtDate(w.to)}, patches{' '}
-          {w.patches[0]}
-          {w.patches.length > 1 ? ` to ${w.patches[w.patches.length - 1]}` : ''}. Blue side {side.blue[0]} of {w.games} games, first pick {side.first_pick[0]} of {drafts}.
+          {w.series} series ({record(w.series_won, w.series_lost, w.series)}), {w.games} games, {fmtDate(w.from)} to {fmtDate(w.to)}, {patchText(w)}. Blue side {w.blue} of {w.games}{' '}
+          games, first pick {w.first_pick} of {w.drafts}.
         </p>
         <p>
-          "League" means all {league.games} games from {fmtDate(league.from)} to {fmtDate(league.to)}. "Open" means not locked, not banned and not taken by the
-          enemy.
+          "League" on this page is {leagueText(league)}, taken together. "Open" means not locked, not banned and not taken by the enemy.
           {subject === 'self' && " This is what an opponent's analyst sees when they scout you."}
         </p>
       </div>
 
+      {subject === 'opponent' && (
+        <ThreeThings w={w} us={us?.players ?? null} usName={us?.name ?? null} league={league} all={curve} season={season} backtest={backtest} />
+      )}
+
       <Card className="lead" title={`How ${subject === 'self' ? 'our' : 'their'} draft shifts from game 1 to game 5`}>
-        {headline ? <p className="headline">{headline}</p> : <p className="headline">Too few late games in this window for a sentence. The league curve is the best guide.</p>}
+        <p className="headline">{headline}</p>
         <ShiftCharts shift={w.shift} league={curve} />
         <p className="chart-key">
-          <i className="k-team" /> {name} <i className="k-line" /> league, {season} <i className="k-thin" /> fewer than 5 games
+          <i className="k-team" /> {name} <i className="k-line" /> all teams, {season} season <i className="k-thin" /> fewer than 5 games
         </p>
         <ShiftRows shift={w.shift} league={curve} />
         {backtest && (
           <p className="hint">
-            The league curve for comfort and meta picks came out nearly the same in 2025 and 2026. A team above or below it in late games mostly did not stay there
+            The curve of all teams for comfort and meta picks came out nearly the same in 2025 and 2026. A team above or below it in late games mostly did not stay there
             (correlation {backtest.shift.team_gap.correlation.toFixed(2)} between the two halves of {backtest.shift.team_gap.teams} teams' series). For game 3 and later, trust
-            the league curve and what is still open more than a team's own late games.
+            that curve and what is still open more than a team's own late games.
           </p>
         )}
       </Card>
 
       <Card
         title={subject === 'self' ? 'Where we differ from the league' : 'Where they differ from the league'}
-        hint="Only lines whose kind held on later series. The last column is this line's own record: how often it happened in the series after we would have called it."
+        hint="Habits like these held on later series, though weaker than in the window. The last column is the line's own record: how often it happened in the later series after this app would have listed it."
       >
         {shown.length ? (
           <Lines rows={shown} subject={subject} />
@@ -191,33 +207,33 @@ export function ScoutView({ w, league, index, backtest, name, subject }: Props) 
       <div className="two-col">
         <Card title={subject === 'self' ? 'Our likely bans' : 'Their likely bans'} hint="Percent = how often to expect the ban in a game where the champion is not locked.">
           <div className="ban-cols">
-            <ExpectedList rows={banExpected(w.bans, league).slice(0, 4)} who="banned" />
-            <ExpectedList rows={banExpected(w.bans, league).slice(4, 8)} who="banned" />
+            <ExpectedList rows={single(banExpected(w.bans, league).slice(0, 4))} />
+            <ExpectedList rows={single(banExpected(w.bans, league).slice(4, 8))} />
           </div>
         </Card>
         <Card title={subject === 'self' ? 'Likely bans against us' : 'Likely bans against them'} hint="The same for the bans of whoever plays them.">
           <div className="ban-cols">
-            <ExpectedList rows={banExpected(w.banned, league).slice(0, 4)} who="banned" />
-            <ExpectedList rows={banExpected(w.banned, league).slice(4, 8)} who="banned" />
+            <ExpectedList rows={single(banExpected(w.banned, league).slice(0, 4))} />
+            <ExpectedList rows={single(banExpected(w.banned, league).slice(4, 8))} />
           </div>
         </Card>
       </div>
 
-      <Card title="What repeated, by game number" hint={`Champions picked or banned at least ${REPEATS} times at that game number. A record of the window, not a forecast: before a series starts, nobody's list says much about game 4.`}>
+      <Card title="What repeated, by game number" hint="Champions picked or banned at least twice at that game number. A record of the window, not a forecast: before a series starts, nobody's list says much about game 4.">
         <div className="gn-grid">
           {GAME_NUMBERS.map((n) => {
             const g = w.by_game_number[n]
             return (
               <div className="gn-col" key={n}>
                 <h4>
-                  Game {n} <span className="evidence">{g ? `${g.games} games` : 'no games'}</span>
+                  Game {n} <span className="evidence">{g ? count(g.games, 'game') : 'too few games'}</span>
                 </h4>
                 {g && (
                   <>
                     <h5>Picks</h5>
                     <Repeats items={g.picks} of={g.games} />
                     <h5>Bans</h5>
-                    <Repeats items={g.bans} of={g.drafts} />
+                    {g.drafts ? <Repeats items={g.bans} of={g.drafts} /> : <p className="empty">too few full drafts</p>}
                   </>
                 )}
               </div>

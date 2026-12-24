@@ -1,45 +1,27 @@
 import { useEffect, useMemo, useState } from 'react'
+import { ChampInput } from './ChampInput'
 import { examplePlan, EXAMPLE_GAMES } from './example'
 import {
+  clearExample,
   conflicts,
+  contributors,
   denialTable,
-  emptyPlan,
-  evidence,
   lockedBefore,
+  ownGames,
   pct,
+  placePick,
   remainingPools,
   takenIn,
-  type Lineup,
   type PlannedGame,
   type SeriesPlan,
 } from './fearless'
 import { LiveDraft } from './LiveDraft'
 import { banExpected, rolesNow, teamPicks } from './model'
 import { dropPlan, loadPlan, savePlan } from './planStore'
+import { single, summed } from './rows'
+import { leagueText } from './shared'
 import { ROLES, type League, type RoleCounts, type TeamWindow } from './types'
 import { Card, ChampIcon, ExpectedList } from './ui'
-
-function ChampInput({
-  value,
-  onChange,
-  champions,
-  bad,
-  placeholder,
-}: {
-  value: string
-  onChange: (v: string) => void
-  champions: Set<string>
-  bad?: string
-  placeholder: string
-}) {
-  const unknown = value !== '' && !champions.has(value)
-  return (
-    <span className={`champ-input${bad ? ' bad' : ''}${unknown ? ' unknown' : ''}`} title={bad ?? (unknown ? 'not a champion name' : '')}>
-      {value && champions.has(value) ? <ChampIcon name={value} size={22} /> : <span className="slot-dot" />}
-      <input list="champion-names" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
-    </span>
-  )
-}
 
 interface Props {
   planKey: string
@@ -47,18 +29,21 @@ interface Props {
   them: { name: string; w: TeamWindow }
   league: League
   champions: Record<string, RoleCounts>
+  names: string[]
 }
 
-export function Planner({ planKey, us, them, league, champions }: Props) {
+const signed = (x: number) => (Math.round(x * 100) > 0 ? `+${pct(x)}` : pct(x).replace('-', '\u2212'))
+
+export function Planner({ planKey, us, them, league, champions, names }: Props) {
   const roles = useMemo(() => rolesNow(league, champions), [league, champions])
   // Without a saved plan the planner opens on a made-up example. It becomes the coach's plan at the first change.
   // The parent remounts this component per planKey (key={planKey}), so the initial load is the only load.
-  const [saved, setSaved] = useState<SeriesPlan | null>(() => loadPlan(planKey))
+  const [saved, setSaved] = useState<SeriesPlan | null>(() => loadPlan(planKey, names))
   const example = useMemo(() => examplePlan(us.w, them.w, league, roles), [us.w, them.w, league, roles])
   const plan = saved ?? example
   const madeUp = plan.example ?? []
+  const own = ownGames(plan)
   const [active, setActive] = useState(() => (saved ? 0 : EXAMPLE_GAMES))
-  const champSet = useMemo(() => new Set(Object.keys(champions)), [champions])
 
   useEffect(() => {
     if (saved) savePlan(planKey, saved)
@@ -73,8 +58,6 @@ export function Planner({ planKey, us, them, league, champions }: Props) {
 
   const update = (fn: (g: PlannedGame) => PlannedGame) =>
     setPlan((p) => ({ ...p, games: p.games.map((g, i) => (i === active ? fn(g) : g)), example: p.example?.filter((i) => i !== active) }))
-  const setPick = (team: 'us' | 'them', role: keyof Lineup, v: string) =>
-    update((g) => ({ ...g, [team]: { ...g[team], [role]: v } }))
   const setBan = (team: 'usBans' | 'themBans', i: number, v: string) =>
     update((g) => ({ ...g, [team]: g[team].map((b, k) => (k === i ? v : b)) }))
 
@@ -90,7 +73,7 @@ export function Planner({ planKey, us, them, league, champions }: Props) {
   return (
     <div className="planner">
       <datalist id="champion-names">
-        {Object.keys(champions).map((c) => (
+        {names.map((c) => (
           <option key={c} value={c} />
         ))}
       </datalist>
@@ -141,15 +124,15 @@ export function Planner({ planKey, us, them, league, champions }: Props) {
           <span className="example-tag">Example</span>
           <p>
             {madeUp.length > 1 ? 'Games 1 and 2 are' : `Game ${madeUp[0] + 1} is`} made up: the app took the first option at every step, so you can see a series in progress. Not a
-            forecast and not advice.
+            forecast and not advice.{own.length > 0 && ` Your own game${own.length > 1 ? 's' : ''} ${own.map((i) => i + 1).join(', ')} will stay.`}
           </p>
           <button
             onClick={() => {
-              setSaved(emptyPlan())
-              setActive(0)
+              setPlan(clearExample)
+              if (!own.includes(active)) setActive(own[0] ?? 0)
             }}
           >
-            Start with an empty plan
+            {own.length ? 'Clear the example' : 'Start with an empty plan'}
           </button>
         </div>
       )}
@@ -164,6 +147,7 @@ export function Planner({ planKey, us, them, league, champions }: Props) {
         them={them}
         league={league}
         roles={roles}
+        names={names}
         onChange={(g) => update(() => g)}
       />
 
@@ -188,7 +172,7 @@ export function Planner({ planKey, us, them, league, champions }: Props) {
       </Card>
 
       <div className="planner-main">
-        <Card title={`Game ${n} plan`} hint="Type a champion. Picks lock for the rest of the series, bans do not.">
+        <Card title={`Game ${n} plan`} hint="Type a champion, or type one of these into another role to move it. Picks lock for the rest of the series, bans do not.">
           <div className="game-meta">
             <label>
               Our side{' '}
@@ -222,19 +206,28 @@ export function Planner({ planKey, us, them, league, champions }: Props) {
                 {ROLES.map((r) => (
                   <div className="role-row" key={r}>
                     <span className="role">{r}</span>
-                    <ChampInput value={game[team][r]} onChange={(v) => setPick(team, r, v)} champions={champSet} bad={bad.get(game[team][r])?.reason} placeholder="pick" />
+                    <ChampInput
+                      key={active}
+                      value={game[team][r]}
+                      onChange={(v) => update((g) => placePick(g, team, r, v))}
+                      names={names}
+                      bad={bad.get(game[team][r])?.reason}
+                      placeholder="pick"
+                      label={`${team === 'us' ? us.name : them.name} ${r}`}
+                    />
                   </div>
                 ))}
                 <h5>Bans</h5>
                 <div className="bans">
                   {game[team === 'us' ? 'usBans' : 'themBans'].map((b, i) => (
                     <ChampInput
-                      key={i}
+                      key={`${active}-${i}`}
                       value={b}
                       onChange={(v) => setBan(team === 'us' ? 'usBans' : 'themBans', i, v)}
-                      champions={champSet}
+                      names={names}
                       bad={bad.get(`ban:${b}`)?.reason}
                       placeholder="ban"
+                      label={`${team === 'us' ? us.name : them.name} ban ${i + 1}`}
                     />
                   ))}
                 </div>
@@ -255,17 +248,17 @@ export function Planner({ planKey, us, them, league, champions }: Props) {
 
         <Card
           title={`${them.name} in game ${n}`}
-          hint={locked.size ? `What they most likely turn to with these ${locked.size} champions gone.` : 'What they most likely turn to.'}
+          hint={`${locked.size ? `What they most likely turn to with these ${locked.size} champions gone.` : 'What they most likely turn to.'} A rate is the sum over the players under it. League: ${leagueText(league)}.`}
         >
           <div className="two-col tight">
             <div>
               <h5>Picks</h5>
               {!openPlayers.length && <p className="empty">all five roles are filled</p>}
-              <ExpectedList who={them.name} rows={likelyPicks.map((r) => ({ ...r.by[0], rate: r.rate, note: `${r.by[0].player}` }))} />
+              <ExpectedList rows={summed(likelyPicks)} />
             </div>
             <div>
               <h5>Bans</h5>
-              <ExpectedList who="banned" rows={likelyBans} />
+              <ExpectedList rows={single(likelyBans)} />
             </div>
           </div>
         </Card>
@@ -275,7 +268,7 @@ export function Planner({ planKey, us, them, league, champions }: Props) {
         title="Denial value"
         hint={
           remaining
-            ? `Any pick is gone for both teams for the ${remaining} game${remaining === 1 ? '' : 's'} after this one. Denial: how often they would play it when open. Cost: how often we would.`
+            ? `Any pick is gone for both teams for the ${remaining} game${remaining === 1 ? '' : 's'} after this one. Denial: how often they would play it when open. Cost: how often we would. Net: denial minus cost, a plain difference and not a tested advice.`
             : 'Last game: a pick no longer takes anything from later games. The table shows who plays what is still open.'
         }
       >
@@ -287,6 +280,7 @@ export function Planner({ planKey, us, them, league, champions }: Props) {
               <th>Who would play it</th>
               <th>Our cost</th>
               <th>Our players on it</th>
+              <th>Net</th>
             </tr>
           </thead>
           <tbody>
@@ -298,9 +292,12 @@ export function Planner({ planKey, us, them, league, champions }: Props) {
                 <td>
                   <span className="bar" style={{ width: `${Math.min(100, d.denial * 120)}px` }} /> <b>{pct(d.denial)}</b>
                 </td>
-                <td className="small">{evidence(d.theirs[0])}</td>
+                <td className="small">
+                  <Lines rows={contributors(d.theirs)} />
+                </td>
                 <td>{pct(d.cost)}</td>
-                <td className="small">{d.ours[0] ? evidence(d.ours[0]) : '-'}</td>
+                <td className="small">{d.ours.length ? <Lines rows={contributors(d.ours)} /> : '-'}</td>
+                <td>{signed(d.net)}</td>
               </tr>
             ))}
           </tbody>
@@ -338,3 +335,5 @@ export function Planner({ planKey, us, them, league, champions }: Props) {
     </div>
   )
 }
+
+const Lines = ({ rows }: { rows: string[] }) => rows.map((r) => <div key={r}>{r}</div>)

@@ -3,25 +3,25 @@ import { pct } from './fearless'
 import { ENOUGH, GAME_NUMBERS, share } from './shiftText'
 import type { OutOf, ShiftRow } from './types'
 
-// The answer to "how does their draft shift from game 1 to game 5": a team's curve over the league's.
+// The answer to "how does their draft shift from game 1 to game 5": a team's curve over the one of all teams.
 
 type Metric = 'comfort' | 'meta' | 'fresh'
 
 const METRICS: { key: Metric; title: string; sub: string }[] = [
   { key: 'comfort', title: 'Comfort picks', sub: "from the player's own five most-played champions" },
-  { key: 'meta', title: 'Meta picks', sub: 'from the 25 champions the league picked most' },
+  { key: 'meta', title: 'Meta picks', sub: 'from the 25 champions picked most before the series' },
   { key: 'fresh', title: 'New for the player', sub: 'not played in their last 15 series' },
 ]
 
 const W = 420
 const H = 210
-const PAD = { left: 38, right: 78, top: 14, bottom: 44 }
+const PAD = { left: 38, right: 96, top: 14, bottom: 44 }
 const x = (i: number) => PAD.left + 26 + (i * (W - PAD.left - 26 - PAD.right)) / 4
 const y = (v: number) => PAD.top + (1 - v) * (H - PAD.top - PAD.bottom)
 
 function Chart({ metric, shift, league, name }: { metric: Metric; shift: Record<string, ShiftRow>; league: Record<string, ShiftRow>; name: string }) {
   const [hover, setHover] = useState<number | null>(null)
-    const team = GAME_NUMBERS.map((n) => shift[n]?.[metric]).map((v) => ({ v: share(v), n: v?.[1] ?? 0, hits: v?.[0] ?? 0 }))
+  const team = GAME_NUMBERS.map((n) => shift[n]?.[metric]).map((v) => ({ v: share(v), n: v?.[1] ?? 0, hits: v?.[0] ?? 0 }))
   const all = GAME_NUMBERS.map((n) => share(league[n]?.[metric]) ?? 0)
   const solid = team.map((p, i) => ({ ...p, i })).filter((p) => p.v !== null && p.n >= ENOUGH) as { v: number; n: number; i: number; hits: number }[]
   const path = (pts: { i: number; v: number }[]) => pts.map((p, k) => `${k ? 'L' : 'M'}${x(p.i)},${y(p.v)}`).join('')
@@ -32,7 +32,7 @@ function Chart({ metric, shift, league, name }: { metric: Metric; shift: Record<
   const teamLabelY = end && end.i === 4 && Math.abs(teamY - leagueY) < 16 ? (teamY <= leagueY ? leagueY - 16 : leagueY + 16) : teamY
   const h = hover === null ? null : { t: team[hover], l: all[hover] }
   return (
-    <svg className="shift-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${name} by game number, team against league`} onMouseLeave={() => setHover(null)}>
+    <svg className="shift-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${name} by game number, this team against all teams`} onMouseLeave={() => setHover(null)}>
       {[0, 0.25, 0.5, 0.75, 1].map((v) => (
         <g key={v}>
           <line className="grid" x1={PAD.left} x2={x(4)} y1={y(v)} y2={y(v)} />
@@ -45,7 +45,7 @@ function Chart({ metric, shift, league, name }: { metric: Metric; shift: Record<
       ))}
       <path className="league-line" d={path(all.map((v, i) => ({ i, v })))} />
       <text className="end-label" x={x(4) + 10} y={leagueY + 4}>
-        league {pct(all[4])}
+        all teams {pct(all[4])}
       </text>
       <path className="team-line" d={path(solid)} />
       {team.map((p, i) =>
@@ -78,7 +78,7 @@ function Chart({ metric, shift, league, name }: { metric: Metric; shift: Record<
             Team {h.t.v === null ? 'no games' : `${pct(h.t.v)}, ${h.t.hits} of ${h.t.n}`}
           </text>
           <text x={10} y={35}>
-            League {pct(h.l)}
+            All teams {pct(h.l)}
           </text>
         </g>
       )}
@@ -128,7 +128,7 @@ export function ShiftRows({ shift, league }: { shift: Record<string, ShiftRow>; 
               return (
                 <td key={n}>
                   <b className={mine && mine[1] >= 5 * r.perGame ? '' : 'thin'}>{mine && mine[1] ? r.show(mine) : '-'}</b>{' '}
-                  <span className="evidence">league {all && all[1] ? r.show(all) : '-'}</span>
+                  <span className="evidence">all teams {all && all[1] ? r.show(all) : '-'}</span>
                 </td>
               )
             })}

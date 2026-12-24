@@ -126,7 +126,7 @@ test('undo gives back the draft as it was, roles included', () => {
 
 test('roles follow how the league plays the champions', () => {
   const l = assignRoles(['Rakan', 'Vi', 'Azir'], roles)
-  assert.deepEqual([l.SUP, l.JNG, l.MID], ['Rakan', 'Vi', 'Azir'])
+  assert.deepEqual([l?.SUP, l?.JNG, l?.MID], ['Rakan', 'Vi', 'Azir'])
 })
 
 test('the example plan is a legal Fearless series and says which games are made up', () => {

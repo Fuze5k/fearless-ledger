@@ -19,6 +19,8 @@ async function getJson<T>(path: string): Promise<T> {
   const base = await dataBase()
   const res = await fetch(`${import.meta.env.BASE_URL}${base}/${path}`)
   if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`)
+  // Without the data step the dev server answers with the page itself.
+  if (!res.headers.get('content-type')?.includes('json')) throw new Error('no data yet: run the three etl scripts first, see "Run it" in the README')
   return (await res.json()) as T
 }
 
@@ -43,7 +45,7 @@ export function useIndex(): Loadable<DataIndex> {
   useEffect(() => {
     getJson<DataIndex>('index.json').then(
       (value) => setV({ state: 'ready', value }),
-      (e: unknown) => setV({ state: 'error', error: String(e) }),
+      (e: unknown) => setV({ state: 'error', error: e instanceof Error ? e.message : String(e) }),
     )
   }, [])
   return v

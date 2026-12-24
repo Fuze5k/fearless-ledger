@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
+import { CHAMPIONS, championNames } from './champions'
 import { useBacktest, useIndex, useTeam, type Loadable } from './data'
 import { useIcons } from './ddragon'
 import { Planner } from './Planner'
@@ -49,7 +50,7 @@ function Shell({ index, backtest }: { index: DataIndex; backtest: Backtest | nul
   // Default opponent: the team we met most often in the recent window.
   useEffect(() => {
     if (them || usTeam?.state !== 'ready') return
-    const id = usTeam.value.windows[DEFAULT_WINDOW].opponents.find((o) => index.teams.some((t) => t.id === o.id))?.id
+    const id = usTeam.value.windows[DEFAULT_WINDOW].opponents.find((o) => index.teams.some((t) => t.id === o))
     if (id) setThem(id)
   }, [them, usTeam, index.teams])
 
@@ -105,7 +106,10 @@ function Shell({ index, backtest }: { index: DataIndex; backtest: Backtest | nul
     <>
       <header className="top">
         <div className="top-row">
-          <h1>Fearless Ledger</h1>
+          <div className="brand">
+            <h1>Fearless Ledger</h1>
+            <p>Series prep for LoL coaches under Fearless Draft</p>
+          </div>
           <nav>
             {tabs.map(([k, label]) => (
               <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
@@ -171,6 +175,9 @@ function Body({
   us: Loadable<TeamProfile> | null
   them: Loadable<TeamProfile> | null
 }) {
+  // Every champion can be typed, also one nobody has played in this data.
+  const icons = useContext(IconContext)
+  const names = useMemo(() => championNames(Object.keys(index.champions), CHAMPIONS, icons?.names ?? []), [index.champions, icons])
   const wait = (t: Loadable<TeamProfile> | null, what: string) =>
     !t ? (
       <p className="empty">Choose {what}.</p>
@@ -181,8 +188,10 @@ function Body({
     ) : null
 
   const scout = (t: TeamProfile, subject: 'opponent' | 'self') => {
-    const { w } = windowOf(t, win)
-    return <ScoutView w={w} league={t.leagues[w.league]} index={index} backtest={backtest} name={t.name} subject={subject} />
+    const { w, choice } = windowOf(t, win)
+    const long = choice.key === DEFAULT_WINDOW && t.windows.long ? { shift: t.windows.long.shift, label: t.choices.find((c) => c.key === 'long')?.label ?? '' } : null
+    const ours = us?.state === 'ready' && us.value.id !== t.id ? { name: us.value.name, players: windowOf(us.value, choice.key).w.players } : null
+    return <ScoutView w={w} league={t.leagues[w.league]} index={index} backtest={backtest} name={t.name} subject={subject} longer={long} us={ours} />
   }
   if (tab === 'self' || tab === 'log') {
     if (us?.state !== 'ready') return wait(us, 'your team')
@@ -203,6 +212,7 @@ function Body({
         them={{ id: them.value.id, name: them.value.name, w: theirs.w }}
         league={league}
         index={index}
+        names={names}
         windowLabel={theirs.choice.label}
       />
     )
@@ -214,6 +224,7 @@ function Body({
       them={{ name: them.value.name, w: theirs.w }}
       league={league}
       champions={index.champions}
+      names={names}
     />
   )
 }
@@ -223,7 +234,7 @@ export default function App() {
   const backtest = useBacktest()
   const icons = useIcons()
   if (index.state === 'loading') return <p className="empty">Loading data...</p>
-  if (index.state === 'error') return <p className="error">Could not load the data index: {index.error}</p>
+  if (index.state === 'error') return <p className="error">Could not load the match data: {index.error}</p>
   return (
     <IconContext.Provider value={icons}>
       <Shell index={index.value} backtest={backtest} />

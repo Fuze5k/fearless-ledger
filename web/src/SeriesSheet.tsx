@@ -1,11 +1,12 @@
-import { Fragment, isValidElement, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, isValidElement, useEffect, useRef, useState, type ReactNode } from 'react'
 import { examplePlan } from './example'
 import { denialTable, pct, type PlannedGame } from './fearless'
 import { lineEvidence, lineText, splitLines } from './lines'
 import { banExpected, playerExpected, rolesNow } from './model'
 import { loadPlan } from './planStore'
-import { fmtDate, record } from './shared'
-import { shiftHeadline } from './shiftText'
+import { fitPaper } from './paper'
+import { count, fmtDate, leagueText, record } from './shared'
+import { ENOUGH, shiftHeadline } from './shiftText'
 import { ROLES, type DataIndex, type League, type Line, type OutOf, type ShiftRow, type TeamWindow } from './types'
 import { ChampIcon } from './ui'
 
@@ -52,6 +53,7 @@ function sheetText(o: {
   title: string
   header: string
   shift: ReactNode
+  league: string
   lines: Line[]
   format: number
   planTitle: string
@@ -65,7 +67,7 @@ function sheetText(o: {
     'Game 1 to game 5',
     o.shift ? plainText(o.shift) : 'Too few late games in this window.',
     '',
-    'Where they differ from the league',
+    `Where they differ from the league (${o.league})`,
     ...(o.lines.length ? o.lines.map((l) => `- ${plainText(lineText(l, 'opponent'))} (${lineEvidence(l)})`) : ['- nothing clear in this window']),
     '',
     `${o.planTitle} (Bo${o.format})`,
@@ -87,12 +89,13 @@ interface Props {
   them: { id: string; name: string; w: TeamWindow }
   league: League
   index: DataIndex
+  names: string[]
   windowLabel: string
 }
 
-export function SeriesSheet({ us, them, league, index, windowLabel }: Props) {
+export function SeriesSheet({ us, them, league, index, names, windowLabel }: Props) {
   const w = them.w
-  const saved = loadPlan(`${us.id}:${them.id}`)
+  const saved = loadPlan(`${us.id}:${them.id}`, names)
   const plan = saved ?? examplePlan(us.w, w, league, rolesNow(league, index.champions))
   const madeUp = plan.example ?? []
   const planTitle = madeUp.length ? 'Plan (games marked "example" are made up by the app)' : 'Our plan'
@@ -102,12 +105,21 @@ export function SeriesSheet({ us, them, league, index, windowLabel }: Props) {
     .filter(({ g }) => ROLES.some((r) => g.us[r] || g.them[r]) || g.note)
   const deny = denialTable(w.players, us.w.players, league, new Set()).slice(0, 8)
   const lines = splitLines(w.lines).shown
-  const curve = index.shift[w.to.slice(0, 4)]
-  const shift = shiftHeadline(w.shift, curve, them.name)
+  const season = w.to.slice(0, 4)
+  const curve = index.shift[season]
+  const shift = shiftHeadline(w.shift, curve, them.name, season)
   const title = `${us.name} vs ${them.name}`
   const header =
     `${them.name}: ${w.series} series (${record(w.series_won, w.series_lost, w.series)}), ` +
     `${w.games} games, ${fmtDate(w.from)} to ${fmtDate(w.to)} (${windowLabel})`
+
+  // Whatever the plan and the fonts of this computer, the paper is one page: fit it right before it is printed.
+  const page = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const fit = () => page.current && fitPaper(page.current)
+    window.addEventListener('beforeprint', fit)
+    return () => window.removeEventListener('beforeprint', fit)
+  }, [])
 
   const [copy, setCopy] = useState<CopyState>({ kind: 'idle' })
   useEffect(() => {
@@ -120,7 +132,7 @@ export function SeriesSheet({ us, them, league, index, windowLabel }: Props) {
     try {
       // Absent outside a secure context (plain http on a non-localhost host).
       if (!navigator.clipboard) throw new Error('the clipboard is not available on this page (it needs https)')
-      const text = sheetText({ title, header, shift, lines, format: plan.format, planTitle, planned, madeUp })
+      const text = sheetText({ title, header, shift, league: leagueText(league), lines, format: plan.format, planTitle, planned, madeUp })
       await navigator.clipboard.writeText(text)
       setCopy({ kind: 'copied' })
     } catch (e) {
@@ -138,7 +150,7 @@ export function SeriesSheet({ us, them, league, index, windowLabel }: Props) {
           <button onClick={() => window.print()}>Print / save as PDF</button>
         </div>
       </div>
-      <article className="sheet-page">
+      <article className="sheet-page" ref={page}>
         <header className="sheet-head">
           <h2>{title}</h2>
           <p>{header}</p>
@@ -151,10 +163,10 @@ export function SeriesSheet({ us, them, league, index, windowLabel }: Props) {
             <table className="sheet-table">
               <thead>
                 <tr>
-                  <th>Their picks (league in brackets)</th>
+                  <th>Their picks (all teams in {season} in brackets)</th>
                   {['1', '2', '3', '4', '5'].map((n) => (
                     <th key={n}>
-                      G{n} <small>{w.by_game_number[n]?.games ?? 0} games</small>
+                      G{n} <small>{w.by_game_number[n] ? count(w.by_game_number[n].games, 'game') : 'too few'}</small>
                     </th>
                   ))}
                 </tr>
@@ -167,7 +179,7 @@ export function SeriesSheet({ us, them, league, index, windowLabel }: Props) {
                       const mine: ShiftRow | undefined = w.shift[n]
                       return (
                         <td key={n}>
-                          <b>{share(mine?.[r.key])}</b> <small>({share(curve[n]?.[r.key])})</small>
+                          {(mine?.[r.key][1] ?? 0) >= ENOUGH ? <b>{share(mine[r.key])}</b> : <small>{share(mine?.[r.key])}</small>} <small>({share(curve[n]?.[r.key])})</small>
                         </td>
                       )
                     })}
@@ -178,7 +190,7 @@ export function SeriesSheet({ us, them, league, index, windowLabel }: Props) {
           </section>
           <section>
             <h3>Where they differ from the league</h3>
-            <ul className="sheet-list one">
+            <ul className="sheet-list">
               {lines.slice(0, 7).map((l) => (
                 <li key={`${l.kind}${l.champ}${l.player}`}>
                   {lineText(l, 'opponent')} <small>({lineEvidence(l)})</small>
@@ -276,7 +288,8 @@ export function SeriesSheet({ us, them, league, index, windowLabel }: Props) {
           )}
         </section>
         <footer className="sheet-foot">
-          Fearless Ledger · GRID esports data (hackathon license), aggregates only · Expected rates were checked on later series, see METHODOLOGY.md · Not endorsed by Riot Games.
+          Fearless Ledger · GRID esports data (hackathon license), aggregates only · League: {leagueText(league)} · Small grey numbers rest on fewer than 5 games · Expected rates were
+          checked on later series, see METHODOLOGY.md · Not endorsed by Riot Games.
         </footer>
       </article>
     </div>

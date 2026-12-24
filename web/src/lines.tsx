@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { pct } from './fearless'
+import { trackText } from './track'
 import type { Line } from './types'
 
 export type Subject = 'opponent' | 'self'
@@ -13,13 +14,6 @@ export function lineText(l: Line, subject: Subject): ReactNode {
 }
 
 export const lineWindow = (l: Line) => `${l.hits} of ${l.open} open games`
-
-/** What happened in later series after this line had been called from the ones before. */
-export function trackText(l: Line): string {
-  const [hits, open] = l.track
-  if (!open) return 'first time it shows'
-  return `${hits} of ${open}${l.status === 'new' ? ', too few to judge' : ''}`
-}
 
 export const lineEvidence = (l: Line) =>
   `${lineWindow(l)}, league ${pct(l.league)}, expect ${pct(l.expected)}; after earlier calls: ${trackText(l)}`

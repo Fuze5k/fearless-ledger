@@ -46,6 +46,7 @@ export interface League {
   team_games: number
   drafts: number
   patches: string[]
+  names: Record<string, number> // "LCS" -> games
   picks: Record<string, RoleCounts>
   closed: Record<string, number> // team-games in which that team could not pick the champion
   bans: Record<string, number>
@@ -72,7 +73,9 @@ export interface PlayerPool extends Tally {
   id: string
   name: string
   role: Role
-  comfort: Record<string, OutOf> // by game number: picks from their own five
+  used: number // different champions in the window
+  once: number // of them used in one game only
+  comfort: Record<string, OutOf> // by game number: picks from their own five. Too few games: left out
 }
 
 export type LineKind = 'ban' | 'banned' | 'player'
@@ -87,16 +90,14 @@ export interface Line {
   open: number
   league: number
   expected: number
-  track: OutOf
+  track: OutOf | null // null: only one later game, which is no record
   status: 'held' | 'new' | 'failed'
 }
 
+/** Only for game numbers played at least three times, and only champions seen there at least twice. */
 export interface GameNumberStats {
-  games: number // denominator for wins, blue and picks
-  drafts: number // games with all 20 draft actions: denominator for first pick and bans
-  wins: number
-  blue: number
-  first_pick: number
+  games: number // denominator for picks
+  drafts: number // games with all 20 draft actions: denominator for bans
   picks: Counted
   bans: Counted
 }
@@ -111,11 +112,13 @@ export interface TeamWindow {
   to: string
   patches: string[]
   events: string[]
-  opponents: { id: string; name: string; series: number }[]
+  opponents: string[] // team ids, the one met most often first
   league: string // key into TeamProfile.leagues
   by_game_number: Record<string, GameNumberStats>
   shift: Record<string, ShiftRow>
-  results_by: Record<'blue' | 'red' | 'first_pick' | 'second_pick', OutOf> // [games, wins]
+  blue: number // games on blue side
+  drafts: number // games with all 20 draft actions ...
+  first_pick: number // ... and in how many of them the team had first pick
   lines: Line[]
   bans: Tally
   banned: Tally
@@ -172,18 +175,22 @@ export interface Rate {
 
 export interface NextRow {
   n: number
-  v1: number[] // share of real actions among the first 1, 3, 5, 8 options
+  v1?: number[] // share of real actions among the first 1, 3, 5, 8 options
   league: number[]
   model: number[]
+  as_app?: number[] // with the league and lineup the app has: those of the opponent's last series
 }
+
+export type ListKind = 'pick' | 'ban' | 'our pick' | 'our ban'
 
 export interface Backtest {
   check_year: number
   tops: number[]
   drafts: {
-    next: Record<Period, Record<'pick' | 'ban', Record<string, NextRow>>>
+    next: Record<Period, Record<ListKind, Record<string, NextRow>>>
     calibration: Record<Period, Rate[]>
-    cover: Record<Period, Record<string, { own: Rate; model: Rate }>>
+    calibration_bans: Record<Period, Rate[]>
+    cover: Record<Period, Record<string, Record<'model' | 'league' | 'played', Rate> & { own: Rate & { names: number } }>>
     left_open: Record<Period, Rate>
   }
   lines: {

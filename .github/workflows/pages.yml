@@ -47,13 +47,25 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - name: Build the app
+      - name: Check the app
         working-directory: web
         run: |
           npm ci
           npm run lint
           npm test
-          npm run build -- --base=/${{ github.event.repository.name }}/
+
+      # Five planned games against every opponent must print on one page. A browser that fails to start on the runner
+      # must not hold back the demo.
+      - name: Print check
+        continue-on-error: true
+        working-directory: web
+        run: |
+          npm run build
+          npm run test:print
+
+      - name: Build the app
+        working-directory: web
+        run: npm run build -- --base=/${{ github.event.repository.name }}/
 
       - uses: actions/upload-pages-artifact@v3
         with:

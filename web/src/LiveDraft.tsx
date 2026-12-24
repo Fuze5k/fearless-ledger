@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { findChampion, nameProblem } from './champions'
 import { applyLive, DRAFT_STEPS, hasPlan, pct, startLive, stepAt, suggest, undoLive, type PlannedGame } from './fearless'
 import type { League, RoleCounts, TeamWindow } from './types'
 import { Card, ChampIcon } from './ui'
@@ -19,12 +20,14 @@ interface Props {
   them: { name: string; w: TeamWindow }
   league: League
   roles: Record<string, RoleCounts>
+  names: string[]
   onChange: (g: PlannedGame) => void
 }
 
-export function LiveDraft({ game, n, gamesLeftAfter, taken, us, them, league, roles, onChange }: Props) {
+export function LiveDraft({ game, n, gamesLeftAfter, taken, us, them, league, roles, names, onChange }: Props) {
   const [entry, setEntry] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [note, setNote] = useState<string | null>(null)
   const live = game.live
 
   const start = (weFirst: boolean) => {
@@ -52,13 +55,15 @@ export function LiveDraft({ game, n, gamesLeftAfter, taken, us, them, league, ro
   const options = step ? suggest(step, game, gamesLeftAfter, taken, us.w, them.w, league) : []
 
   const log = (champ: string) => {
-    const name = champ.trim()
-    if (!roles[name]) return setError(`"${name}" is not a champion name`)
+    const name = findChampion(champ, names)
+    setNote(null)
+    if (!name) return setError(champ.trim() ? nameProblem(champ.trim(), names) : 'type a champion name first')
     if (taken.has(name)) return setError(`${name} is not available in this game`)
     const next = applyLive(game, name, roles)
     if (typeof next === 'string') return setError(next)
     setError(null)
     setEntry('')
+    if (!roles[name]) setNote(`${name}: no games in this data, so there are no numbers for it${step?.type === 'pick' ? ' and its role is a guess. Set the role in the plan below, it will stay' : ''}.`)
     onChange(next)
   }
 
@@ -126,7 +131,7 @@ export function LiveDraft({ game, n, gamesLeftAfter, taken, us, them, league, ro
             </form>
           )}
           <div className="live-tools">
-            <button className="ghost" disabled={!live.actions.length} onClick={() => onChange(undoLive(game, roles))}>
+            <button className="ghost" disabled={!live.actions.length} onClick={() => (setError(null), setNote(null), onChange(undoLive(game, roles)))}>
               Undo
             </button>
             <button className="ghost" onClick={() => onChange({ ...game, live: undefined })} title="Stop logging; the lineup and bans stay">
@@ -134,7 +139,8 @@ export function LiveDraft({ game, n, gamesLeftAfter, taken, us, them, league, ro
             </button>
           </div>
         </div>
-        {error && <p className="error">{error}</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+        {note && <p className="hint">{note}</p>}
         {options.length > 0 && (
           <ul className="options">
             {options.map((o) => (

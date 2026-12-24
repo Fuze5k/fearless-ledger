@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { norm } from './champions'
 
 // Champion icons from Riot's Data Dragon CDN (allowed by Riot's developer policies).
 // GRID uses display names ("Wukong", "Nunu & Willump"); Data Dragon images are keyed by id ("MonkeyKing", "Nunu").
@@ -7,11 +8,10 @@ const DDRAGON = 'https://ddragon.leagueoflegends.com'
 export interface IconSet {
   version: string
   idByName: Map<string, string>
+  names: string[]
 }
 
 let iconsPromise: Promise<IconSet> | null = null
-
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 
 function loadIcons(): Promise<IconSet> {
   iconsPromise ??= (async () => {
@@ -25,7 +25,7 @@ function loadIcons(): Promise<IconSet> {
       idByName.set(norm(c.name), c.id)
       idByName.set(norm(c.id), c.id)
     }
-    return { version, idByName }
+    return { version, idByName, names: Object.values(champs.data).map((c) => c.name) }
   })()
   return iconsPromise
 }

@@ -1,0 +1,180 @@
+// What a coach types and saves: names, roles set by hand, the example and old plans. All data here is made up.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { CHAMPIONS, championNames, findChampion, isComplete, nameProblem } from '../src/champions.ts'
+import { examplePlan } from '../src/example.ts'
+import {
+  applyLive,
+  clearExample,
+  conflicts,
+  contributors,
+  denialTable,
+  emptyPlan,
+  lockedBefore,
+  ownGames,
+  placePick,
+  startLive,
+  suggest,
+  stepAt,
+  takenIn,
+  undoLive,
+  type PlannedGame,
+} from '../src/fearless.ts'
+import { teamPicks } from '../src/model.ts'
+import { readPlan } from '../src/planStore.ts'
+import { habit, lateGames, openPicks } from '../src/things.ts'
+import { trackText } from '../src/track.ts'
+import { ROLES, type League, type Line, type PlayerPool, type ShiftRow, type Tally, type TeamWindow } from '../src/types.ts'
+
+const parity = JSON.parse(readFileSync(new URL('../../etl/tests/parity.json', import.meta.url), 'utf8')) as { league: League; players: PlayerPool[]; bans: Tally }
+const { league } = parity
+const roles = league.picks
+const team = { players: parity.players, bans: parity.bans, banned: parity.bans } as unknown as TeamWindow
+const names = championNames(CHAMPIONS)
+
+const log = (g: PlannedGame, ...champs: string[]) =>
+  champs.reduce((at, c) => {
+    const next = applyLive(at, c, roles)
+    if (typeof next === 'string') assert.fail(next)
+    return next
+  }, g)
+const BANS = ['Braum', 'Galio', 'Gwen', 'Lillia', 'Corki', 'Poppy']
+
+test('every champion can be typed, however it is written', () => {
+  assert.equal(new Set(names).size, 173)
+  for (const c of ['Samira', 'Katarina', 'Nunu & Willump', "Bel'Veth", 'Kayn']) assert.equal(findChampion(c, names), c)
+  assert.equal(findChampion('kaisa', names), "Kai'Sa")
+  assert.equal(findChampion(' AHRI ', names), 'Ahri')
+  assert.equal(findChampion('nunu', names), 'Nunu & Willump') // the only one that starts like this
+  assert.equal(findChampion('vi', names), 'Vi') // and not Viego, Viktor or Vladimir
+  assert.equal(findChampion('xx', names), null)
+  assert.equal(findChampion('', names), null)
+  assert.equal(findChampion("'", names), null)
+  assert.equal(findChampion('ka', names), null)
+  assert.match(nameProblem('ka', names), /fits \d+ champions/)
+  assert.match(nameProblem('xx', names), /not a champion name/)
+})
+
+test('a name that may still go on is not taken while typing', () => {
+  assert.equal(isComplete('Vi', names), false)
+  assert.equal(isComplete('viktor', names), true)
+  assert.equal(isComplete('Vikto', names), false)
+})
+
+test('champions of a newer game version are added, known ones are not doubled', () => {
+  const more = championNames(['Wukong'], CHAMPIONS, ['wukong', 'Brandnew'])
+  assert.equal(more.length, 174)
+  assert.equal(findChampion('brandnew', more), 'Brandnew')
+})
+
+test('a champion without games in the data can be logged and locks like any other', () => {
+  const plan = emptyPlan()
+  plan.games[0] = log(startLive(plan.games[0], true), ...BANS, 'Samira')
+  assert.ok(ROLES.some((r) => plan.games[0].us[r] === 'Samira'))
+  assert.equal(lockedBefore(plan, 1).get('Samira'), 1)
+})
+
+test('a role set by hand survives the next live picks', () => {
+  let g = log(startLive(emptyPlan().games[0], true), ...BANS, 'Rumble')
+  assert.equal(g.us.TOP, 'Rumble')
+  g = placePick(g, 'us', 'JNG', 'Rumble')
+  assert.deepEqual([g.us.TOP, g.us.JNG], ['', 'Rumble'])
+  g = log(g, 'Jax', 'Vi', 'Azir', 'Ornn') // Jax and Vi are theirs
+  assert.deepEqual([g.us.TOP, g.us.JNG, g.us.MID], ['Ornn', 'Rumble', 'Azir'])
+  // Undo of a later pick keeps it too, undo of the pick itself forgets it.
+  assert.equal(undoLive(undoLive(g, roles), roles).us.JNG, 'Rumble')
+  let back = g
+  while (back.live?.actions.length !== 6) back = undoLive(back, roles)
+  assert.ok(ROLES.every((r) => !back.us[r]))
+})
+
+test('a champion typed by hand is not replaced by a logged pick', () => {
+  let g = placePick(startLive(emptyPlan().games[0], true), 'us', 'SUP', 'Yuumi')
+  g = log(g, ...BANS, 'Rakan') // a support: another free role has to do
+  assert.equal(g.us.SUP, 'Yuumi')
+  assert.ok(ROLES.some((r) => r !== 'SUP' && g.us[r] === 'Rakan'))
+  g = log(g, 'Jax', 'Vi', 'Azir', 'Ornn', 'Rell', 'Bard', 'Sion', 'Sivir', 'Ashe', 'Leona', 'Jinx')
+  const full = applyLive(g, 'Gnar', roles) // five picks and a sixth name in the plan
+  assert.match(String(full), /no role is left for Gnar/)
+  assert.equal(typeof applyLive(placePick(g, 'us', 'SUP', ''), 'Gnar', roles), 'object')
+})
+
+test('typing over a logged pick corrects the log, two roles can swap', () => {
+  let g = log(startLive(emptyPlan().games[0], true), ...BANS, 'Rumble', 'Jax', 'Vi', 'Azir')
+  g = placePick(g, 'us', 'TOP', 'Gnar')
+  assert.equal(g.live?.actions[6].champ, 'Gnar')
+  g = placePick(g, 'us', 'MID', 'Gnar')
+  assert.deepEqual([g.us.MID, g.us.TOP], ['Gnar', 'Azir'])
+  const plan = emptyPlan()
+  plan.games[0] = placePick(g, 'us', 'MID', '') // cleared in the plan, still logged
+  assert.ok(takenIn(plan, 0).has('Gnar'))
+})
+
+test('clearing the example keeps the games the coach entered', () => {
+  const plan = examplePlan(team, team, league, roles)
+  plan.games[2] = log(startLive(plan.games[2], true), 'Braum', 'Galio')
+  assert.deepEqual(ownGames(plan), [2])
+  const cleared = clearExample(plan)
+  assert.equal(cleared.games[2].live?.actions.length, 2)
+  assert.equal(lockedBefore(cleared, 2).size, 0)
+  assert.deepEqual(cleared.example, [])
+  assert.deepEqual(ownGames(cleared), [2])
+})
+
+test('an empty plan from the first version is no plan, one the coach asked for is kept', () => {
+  assert.equal(readPlan(JSON.stringify(emptyPlan()), names), null)
+  assert.ok(readPlan(JSON.stringify(clearExample(emptyPlan())), names))
+  const noted = emptyPlan()
+  noted.games[1].note = 'scrim'
+  assert.ok(readPlan(JSON.stringify(noted), names))
+})
+
+test('names saved as they were typed become official ones, and unknown ones lock nothing', () => {
+  const old = emptyPlan()
+  old.games[0].us = { TOP: 'gnar', JNG: 'xx', MID: 'Azir', BOT: '', SUP: '' }
+  const plan = readPlan(JSON.stringify(old), names)
+  assert.ok(plan)
+  assert.deepEqual([...lockedBefore(plan, 1).keys()], ['Gnar', 'Azir'])
+  plan.games[1].them.TOP = 'Gnar'
+  assert.equal(conflicts(plan, 1).get('Gnar')?.reason, 'already picked in game 1')
+})
+
+test('a summed rate lists everybody it is made of', () => {
+  for (const r of teamPicks(parity.players, league, new Set()).slice(0, 30)) {
+    const shown = contributors(r.by).map((text) => Number(/(\d+)%:/.exec(text)?.[1]))
+    const sum = shown.reduce((x, n) => x + n, 0)
+    assert.ok(Math.abs(sum - r.rate * 100) <= 0.5 * shown.length + r.by.length - shown.length + 1e-9, `${r.champ}: ${sum} against ${r.rate}`)
+  }
+  const option = suggest(stepAt(7, true), startLive(emptyPlan().games[0], true), 4, new Set(), team, team, league)[0]
+  assert.match(option.why[0], /\d+%: \d+ of \d+ open, league/)
+})
+
+test('net is denial minus our cost', () => {
+  for (const d of denialTable(parity.players, parity.players.slice(0, 2), league, new Set())) assert.ok(Math.abs(d.net - (d.denial - d.cost)) < 1e-9)
+})
+
+const line = (over: Partial<Line>): Line => ({ kind: 'ban', champ: 'Braum', player: null, role: null, hits: 5, open: 8, league: 0.1, expected: 0.3, track: [4, 10], status: 'held', ...over })
+
+test('the first of the three things is a habit of theirs that held in later series', () => {
+  assert.equal(habit([line({ status: 'failed' }), line({ status: 'new', track: [0, 0] }), line({ kind: 'banned' }), line({ track: [2, 3] }), line({ track: null })]), null)
+  assert.equal(habit([line({ kind: 'banned' }), line({ champ: 'Vi' }), line({ champ: 'Jax' })])?.champ, 'Vi')
+})
+
+test('the other two: likely picks with our own side of the trade, and late games of all teams', () => {
+  const picks = openPicks(team, parity.players, league)
+  assert.equal(picks.length, 3)
+  for (const p of picks) assert.ok(Math.abs((p.ours ?? -1) - p.rate) < 1e-9) // the same team on both sides
+  assert.equal(openPicks(team, null, league)[0].ours, null)
+  const row = (hits: number, open: number) => ({ comfort: [hits, 100], meta_open: [open, 10] }) as unknown as ShiftRow
+  assert.deepEqual(lateGames({ 1: row(50, 250), 3: row(40, 130), 5: row(20, 70) }), { metaLeft: [13, 7], comfort: [0.5, 0.4, 0.2], picks: [100, 100, 100] })
+  assert.equal(lateGames({ 1: row(50, 250), 3: row(40, 130) }), null) // no game 5 in the season: nothing to say
+})
+
+test('a line says in words how it did before', () => {
+  assert.equal(trackText(line({})), '4 of 10, above the league')
+  assert.equal(trackText(line({ status: 'failed', track: [0, 9] })), '0 of 9, not above the league')
+  assert.equal(trackText(line({ status: 'new', track: [2, 2] })), '2 of 2, too few to judge')
+  assert.equal(trackText(line({ status: 'new', track: null })), 'too few games to judge')
+  assert.equal(trackText(line({ status: 'new', track: [0, 0] })), 'first time it shows')
+})

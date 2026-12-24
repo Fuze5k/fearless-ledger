@@ -1,7 +1,7 @@
 import { useContext, type ReactNode } from 'react'
 import { iconUrl } from './ddragon'
 import { pct } from './fearless'
-import type { Expected } from './model'
+import type { Row } from './rows'
 import { IconContext } from './shared'
 
 export function ChampIcon({ name, size = 28, dim = false }: { name: string; size?: number; dim?: boolean }) {
@@ -29,12 +29,12 @@ export function ChampCount({ name, count, of, note }: { name: string; count: num
 }
 
 /** Champions by expected rate: the bar is what to expect, the text is what it rests on. */
-export function ExpectedList({ rows, who }: { rows: (Expected & { note?: string })[]; who: string }) {
+export function ExpectedList({ rows }: { rows: Row[] }) {
   if (!rows.length) return null
   return (
     <ul className="expected-list">
       {rows.map((e) => (
-        <li key={e.champ} title={`${e.champ}: ${who} ${e.hits} of ${e.open} times it was open; league ${pct(e.league)}`}>
+        <li key={e.champ} title={`${e.champ}: expect ${pct(e.rate)}, league ${pct(e.league)}`}>
           <ChampIcon name={e.champ} size={28} />
           <span className="ex-main">
             <span className="ex-top">
@@ -45,10 +45,11 @@ export function ExpectedList({ rows, who }: { rows: (Expected & { note?: string 
               <span className="ex-bar" style={{ width: pct(Math.min(1, e.rate)) }} />
               <span className="ex-league" style={{ left: pct(Math.min(1, e.league)) }} />
             </span>
-            <span className="evidence">
-              {e.note ? `${e.note} ` : ''}
-              {e.hits}/{e.open} open, league {pct(e.league)}
-            </span>
+            {e.why.map((why) => (
+              <span className="evidence" key={why}>
+                {why}
+              </span>
+            ))}
           </span>
         </li>
       ))}
