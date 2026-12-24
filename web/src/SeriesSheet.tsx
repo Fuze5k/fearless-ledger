@@ -288,7 +288,7 @@ export function SeriesSheet({ us, them, league, index, names, windowLabel }: Pro
           )}
         </section>
         <footer className="sheet-foot">
-          Fearless Ledger · GRID esports data (hackathon license), aggregates only · League: {leagueText(league)} · Small grey numbers rest on fewer than 5 games · Expected rates were
+          Fearless Ledger · GRID esports data (hackathon license), aggregates only · League: {leagueText(league)} · In the table by game number, a team value that is not bold rests on fewer than {ENOUGH} picks (5 games) · Expected rates were
           checked on later series, see METHODOLOGY.md · Not endorsed by Riot Games.
         </footer>
       </article>

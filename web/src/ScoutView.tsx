@@ -5,7 +5,7 @@ import { banExpected, playerExpected } from './model'
 import { single } from './rows'
 import { count, fmtDate, leagueText, patchText, record } from './shared'
 import { ShiftCharts, ShiftRows } from './shift'
-import { GAME_NUMBERS, share, shiftHeadline } from './shiftText'
+import { ENOUGH, GAME_NUMBERS, share, shiftHeadline } from './shiftText'
 import { ThreeThings } from './ThreeThings'
 import { trackText } from './track'
 import { Trust } from './Trust'
@@ -162,7 +162,7 @@ export function ScoutView({ w, league, index, backtest, name, subject, longer, u
         <p className="headline">{headline}</p>
         <ShiftCharts shift={w.shift} league={curve} />
         <p className="chart-key">
-          <i className="k-team" /> {name} <i className="k-line" /> all teams, {season} season <i className="k-thin" /> fewer than 5 games
+          <i className="k-team" /> {name} <i className="k-line" /> all teams, {season} season <i className="k-thin" /> fewer than {ENOUGH} picks (5 games)
         </p>
         <ShiftRows shift={w.shift} league={curve} />
         {backtest && (
