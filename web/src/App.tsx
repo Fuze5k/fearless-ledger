@@ -88,6 +88,11 @@ function Shell({ index, backtest }: { index: DataIndex; backtest: Backtest | nul
     </label>
   )
 
+  // Another tab is another page: it starts at the top, wherever the last one was scrolled to.
+  const open = (k: Tab) => {
+    setTab(k)
+    window.scrollTo(0, 0)
+  }
   const tabs: [Tab, string][] = [
     ['scout', 'Scout opponent'],
     ['plan', 'Series planner'],
@@ -112,7 +117,7 @@ function Shell({ index, backtest }: { index: DataIndex; backtest: Backtest | nul
           </div>
           <nav>
             {tabs.map(([k, label]) => (
-              <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
+              <button key={k} className={tab === k ? 'on' : ''} onClick={() => open(k)}>
                 {label}
               </button>
             ))}
