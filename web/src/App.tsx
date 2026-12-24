@@ -118,7 +118,7 @@ function Shell({ index, backtest }: { index: DataIndex; backtest: Backtest | nul
             {teamSelect(them, setThem, 'Opponent')}
             <label>
               Games{' '}
-              <select value={chosen?.key ?? ''} onChange={(e) => setWin(e.target.value)}>
+              <select className="games" value={chosen?.key ?? ''} onChange={(e) => setWin(e.target.value)}>
                 {groups.map((g) => (
                   <optgroup key={g} label={g}>
                     {choices
@@ -194,7 +194,7 @@ function Body({
   if (tab === 'scout') return scout(them.value, 'opponent')
   if (us?.state !== 'ready') return wait(us, 'your team')
   const theirs = windowOf(them.value, win)
-  const ours = windowOf(us.value, win)
+  const ours = windowOf(us.value, theirs.choice.key) // the same stretch of games for both sides where we have it
   const league = them.value.leagues[theirs.w.league] // one league for both sides: the one the opponent plays in now
   if (tab === 'sheet')
     return (

@@ -1,49 +1,54 @@
 # Fearless Ledger
 
+**Live demo: https://fuze5k.github.io/fearless-ledger/** (opens on the opponent Cloud9 Kia met most often lately)
+
 Series prep for League of Legends coaches under Fearless Draft. Built for the Cloud9 x JetBrains
 "Sky's The Limit" hackathon (Category 2: macro scouting and draft management).
 
-Most draft tools look at one game. Under Fearless, a champion picked in game 1 is gone for both teams for the rest
-of the series, so the real question is how a whole Bo3 or Bo5 plays out. Fearless Ledger answers it from GRID match
-data:
+Under Fearless, a champion picked in game 1 is gone for both teams for the rest of the series. So the real question
+is how a whole Bo3 or Bo5 plays out, and "6 of 20 games on Azir" means little if Azir was locked or banned in twelve
+of them. Fearless Ledger works with that:
 
-- **Scout an opponent by game number.** What they pick, ban and lose to bans in games 1 to 5; what they spend in
-  game 1 and what they save for game 3 and later; first-pick priorities; phase-1 bans with first or second
-  selection; each player's pool, its depth and how often they leave their top five late in a series.
-- **How to beat them.** Records that sit well away from the team's own average: champions they win with (take
-  them away), champions they lose on (leave them open), champions they lose against (draft them), side and pick
-  order, and what happens to them after losing game 1. Each line shows the record and the number of games.
-- **Plan the series.** Lay out picks and bans for every game. Champions picked earlier lock automatically, wasted
-  bans and repeats are flagged, and for each game you see what the opponent historically does at that game number,
-  what each player has left, and the **denial value** of every champion: how much of the opponent's comfort a pick
-  removes for the rest of the series, next to what it costs your own pools.
-- **Run the draft live.** Log the real draft action by action. Picks fill the lineup and lock for later games,
-  and each next action gets options with their evidence: what the opponent's open-role players and their game-N
-  history point to, or what our players can still play and how much it takes away from the opponent.
-- **Print the series sheet.** One A4 page: the opponent's tendencies, their picks and bans by game number, player
-  pools, denial targets and our plan for every game.
-- **Self-scout.** The same views for your own team, to see where you are predictable.
+- **How their draft shifts from game 1 to game 5.** The first thing on the screen: how fast an opponent runs out of
+  comfort and meta picks, next to the whole league. Then what is left of the meta, where late bans go and how early
+  supports are picked.
+- **What sets them apart.** Bans, bans against them and player champions that go beyond the current league. Each line
+  shows its open games, the league rate, what to expect next, and how the same call did in later series.
+- **Every player's likely picks** when they are open, with the record behind each number.
+- **Plan the series.** Lay out picks and bans for every game. Earlier picks lock, wasted bans and repeats are flagged,
+  and for each game you see what the opponent turns to with these champions gone, and the **denial value** of a pick:
+  what it takes from their later games, next to what it costs yours.
+- **Run the draft live.** Log the real draft. After every action you see what is likely next and why.
+- **Print the series sheet** on one A4 page, or copy it as text.
+- **Self-scout.** The same view on your own team. Filter by recent series, season or patch.
 
-Every number shows its sample ("4 of 5 series"). The tool highlights options; the coach decides.
+## Does it hold?
 
-How it works and why: [METHODOLOGY.md](METHODOLOGY.md). How it was built with an AI agent and JetBrains
-tools: [AI_SHOWCASE.md](AI_SHOWCASE.md).
+Every number was tested on later series with only what was known before them. On 2026 series the real next pick was
+among the eight live options 66% of the time (version 1 of this app: 45%), and expected rates came out close to what
+happened. "Take this champion away, they win with it" predicted nothing, so version 1's win-loss advice is gone from the
+app. The tool shows what is likely and how sure that is. The coach decides.
+
+The formulas, the full results and the limits: [METHODOLOGY.md](METHODOLOGY.md). How it was built with an AI agent and
+JetBrains tools: [AI_SHOWCASE.md](AI_SHOWCASE.md).
 
 ## Run it
 
-The hosted demo is rebuilt on every push by `.github/workflows/pages.yml`, which clones the data, runs the
-ETL and publishes the app with aggregate statistics only.
+The hosted demo is rebuilt on every push to `main` by `.github/workflows/pages.yml`, which clones the data, runs the
+tests, the ETL and the backtest, and publishes the app with aggregate statistics only.
 
-Locally:
-
-The match data is licensed to hackathon participants and is not in this repository.
+Locally (the match data is licensed to hackathon participants and is not in this repository):
 
 ```bash
 git clone https://github.com/cloud9esports/stl-hackathon-2026-grid-starter ../stl-hackathon-2026-grid-starter
 python3 etl/extract.py            # needs Python 3.14 (compression.zstd); writes build/games.jsonl
 python3 etl/aggregate.py          # aggregates for the app -> web/public/data/
+python3 etl/backtest.py           # prints the tests on later series, writes backtest.json for the app
 cd web && npm install && npm run dev
 ```
+
+Tests use made-up games only and need no data: `python3 -m unittest discover -s etl/tests -t etl` and, in `web/`,
+`npm test` (Node 22.18 or later).
 
 `STL_DATA_DIR` points the ETL at another copy of the data. `python3 etl/aggregate.py --with-series-log` also
 builds a local-only view of every series' draft (web/data-local/, served by the dev server, never bundled).

@@ -43,6 +43,7 @@ label select { color: var(--text); }
 .top h1 { font-size: 19px; white-space: nowrap; }
 .controls { display: flex; gap: 10px 14px; flex-wrap: wrap; align-items: center; margin-left: auto; }
 .controls select { width: 158px; }
+.controls .games { width: 186px; }
 nav { display: flex; gap: 2px; flex-wrap: wrap; }
 nav button { border-color: transparent; background: transparent; color: var(--soft); padding: 7px 11px; white-space: nowrap; }
 

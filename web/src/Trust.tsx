@@ -29,7 +29,7 @@ export function Trust({ b }: { b: Backtest }) {
     <Card
       className="trust"
       title="Does this hold on series it has not seen?"
-      hint={`Every ${b.check_year} series was replayed with only what was known the day before. The settings were chosen on ${b.check_year - 1} series.`}
+      hint={`The ${b.check_year} series replayed with only what was known the day before, for teams with enough earlier series. The settings were chosen on ${b.check_year - 1} results.`}
     >
       <div className="trust-grid">
         <div>

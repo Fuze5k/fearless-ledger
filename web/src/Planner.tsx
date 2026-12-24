@@ -260,6 +260,7 @@ export function Planner({ planKey, us, them, league, champions }: Props) {
           <div className="two-col tight">
             <div>
               <h5>Picks</h5>
+              {!openPlayers.length && <p className="empty">all five roles are filled</p>}
               <ExpectedList who={them.name} rows={likelyPicks.map((r) => ({ ...r.by[0], rate: r.rate, note: `${r.by[0].player}` }))} />
             </div>
             <div>

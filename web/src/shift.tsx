@@ -104,7 +104,7 @@ export function ShiftCharts({ shift, league }: { shift: Record<string, ShiftRow>
 /** The rest of what changes, as rows: too few cases per team for a chart. */
 export function ShiftRows({ shift, league }: { shift: Record<string, ShiftRow>; league: Record<string, ShiftRow> }) {
   const rows: { title: string; key: 'meta_open' | 'ban_comfort' | 'early_support'; perGame: number; show: (v: OutOf) => string }[] = [
-    { title: 'Top-25 meta champions still open', key: 'meta_open', perGame: 1, show: (v) => (v[0] / v[1]).toFixed(v[0] === v[1] * 25 ? 0 : 1) },
+    { title: 'Top-25 meta champions not locked yet', key: 'meta_open', perGame: 1, show: (v) => (v[0] / v[1]).toFixed(v[0] === v[1] * 25 ? 0 : 1) },
     { title: "Late bans aimed at an enemy player's top five", key: 'ban_comfort', perGame: 2, show: (v) => pct(v[0] / v[1]) },
     { title: 'Support among the first three picks', key: 'early_support', perGame: 1, show: (v) => pct(v[0] / v[1]) },
   ]

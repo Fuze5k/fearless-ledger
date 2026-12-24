@@ -30,7 +30,7 @@ export function ChampCount({ name, count, of, note }: { name: string; count: num
 
 /** Champions by expected rate: the bar is what to expect, the text is what it rests on. */
 export function ExpectedList({ rows, who }: { rows: (Expected & { note?: string })[]; who: string }) {
-  if (!rows.length) return <p className="empty">no data</p>
+  if (!rows.length) return null
   return (
     <ul className="expected-list">
       {rows.map((e) => (

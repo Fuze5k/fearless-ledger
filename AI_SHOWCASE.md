@@ -65,6 +65,23 @@ enough from the team's own average to mean something (a z-score of at least 1, a
 now rank the live-draft options. A predicted win rate was considered and left out: with 11 to 65 series per team it
 would look precise and not be.
 
+These records are the part that did not survive: see the next step.
+
+### 7. A backtest, and version 2
+
+After the first submission a strict review asked the obvious question: does "take away the champion they win with" hold
+on the next series? The agent wrote a replay of every later series with only what was known before it, and the answer was
+no: 53.1% against 52.6% expected. "Spends X in game 1" failed too, once it was compared with how the whole league times
+the same champion.
+
+So the agent rebuilt the advice from what did hold, on a separate branch: rates over open games only, pulled towards the
+current league, each with its own later record. The live options were re-ranked on the same numbers. On 2026 series the
+real next pick is now among the eight options 66% of the time; it was 45%. The old rules stay in `etl/backtest.py` so
+that anyone can see them fail. Two test suites on made-up games came with it, one in Python and one in TypeScript, with
+one shared example that keeps the two copies of the formulas equal.
+
+This step was Claude Code working alone in the repository. No JetBrains tool was used for it, so none is claimed.
+
 ## Air session
 
 In WebStorm 2026.3 I set up JetBrains Air with the Claude agent (terminal mode, the native Claude provider) and
@@ -76,6 +93,8 @@ puts the sheet into the clipboard as plain text for a team Discord, with the hea
 them" and our plan per game, each line with its evidence in brackets. The prompt asked to reuse `insights()` and
 `howToWin()`, not to change what the sheet shows, to show the clipboard error instead of failing silently, and to
 run lint and build without committing.
+
+(Version 2 later replaced both functions and those two sections of the sheet. The button and its text export stayed.)
 
 A Claude Code session started in the project folder did the work, and Air in WebStorm registered it as an agent
 session of this project (WebStorm's log records it as the project's current agent identity). It changed two files,
@@ -112,3 +131,4 @@ Claude agent turned on:
 - `.idea/`: project model, excludes for generated data and the inspection profile.
 - Commit history: one commit per milestone, each message saying what changed and why.
 - `METHODOLOGY.md`: the approach and the statistics behind every insight.
+- `etl/backtest.py`, `etl/tests/`, `web/tests/`: the replay on later series and the tests from step 7.
