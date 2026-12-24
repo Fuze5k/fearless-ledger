@@ -1,16 +1,21 @@
-import { MIN_GAMES, pct } from './fearless'
-import { howToWin } from './howToWin'
-import { insights, MIN_SERIES } from './insights'
-import type { Counted, TeamWindow } from './types'
+import { pct } from './fearless'
+import { lineText, lineWindow, splitLines, trackText, type Subject } from './lines'
+import { banExpected, playerExpected } from './model'
 import { fmtDate, record } from './shared'
-import { Card, ChampCount } from './ui'
+import { ShiftCharts, ShiftRows } from './shift'
+import { GAME_NUMBERS, shiftHeadline } from './shiftText'
+import { Trust } from './Trust'
+import type { Backtest, Counted, DataIndex, League, Line, PlayerPool, TeamWindow } from './types'
+import { Card, ChampCount, ChampIcon, ExpectedList } from './ui'
 
-const GAME_NUMBERS = ['1', '2', '3', '4', '5']
-function CountList({ items, of, n = 5 }: { items: Counted; of?: number; n?: number }) {
-  if (!items.length) return <p className="empty">none</p>
+const REPEATS = 2 // a champion seen once at a game number says nothing about the next series
+
+function Repeats({ items, of }: { items: Counted; of: number }) {
+  const rows = items.filter(([, k]) => k >= REPEATS).slice(0, 4)
+  if (!rows.length) return <p className="empty">nothing twice</p>
   return (
     <ul className="count-list">
-      {items.slice(0, n).map(([c, k]) => (
+      {rows.map(([c, k]) => (
         <li key={c}>
           <ChampCount name={c} count={k} of={of} />
         </li>
@@ -19,36 +24,105 @@ function CountList({ items, of, n = 5 }: { items: Counted; of?: number; n?: numb
   )
 }
 
-function Levers({ w, subject }: { w: TeamWindow; subject: 'opponent' | 'self' }) {
-  const levers = howToWin(w, subject)
-  if (!levers.length) return <p className="empty">no record stands out from the average in this window</p>
+/** League rate, what the window shows and what to expect next, on one 0-100% track. */
+function LineTrack({ l }: { l: Line }) {
+  const seen = l.hits / l.open
   return (
-    <ul className="insights levers">
-      {levers.map((l, k) => (
-        <li key={k} className={`lever-${l.kind}`}>
-          <span>
-            {l.text}
-            {l.strong && <span className="tag strong">strong</span>}
-          </span>
-          <span className="evidence">{l.evidence}</span>
-        </li>
-      ))}
-    </ul>
+    <span className="line-track" role="img" aria-label={`league ${pct(l.league)}, expected ${pct(l.expected)}, in this window ${pct(seen)}`}>
+      <span className="lt-span" style={{ left: pct(l.league), width: pct(Math.max(0, seen - l.league)) }} />
+      <span className="lt-league" style={{ left: pct(l.league) }} />
+      <span className="lt-seen" style={{ left: pct(seen) }} />
+      <span className="lt-expected" style={{ left: pct(l.expected) }} />
+    </span>
   )
 }
 
-export function ScoutView({ w, name, subject }: { w: TeamWindow; name: string; subject: 'opponent' | 'self' }) {
-  const fpGames = Object.values(w.by_game_number).reduce((s, g) => s + g.first_pick, 0)
-  // Games (with a full draft) where they had first or second selection: the denominator for phase-1 bans.
-  const posGames = (pos: 'first' | 'second') =>
-    Object.entries(w.side_vs_pick)
-      .filter(([k]) => k.endsWith(`-${pos}`))
-      .reduce((s, [, v]) => s + v, 0)
-  const spend = w.spend_save.filter((s) => s.series >= MIN_SERIES && s.g1_share >= 0.5).slice(0, 8)
-  const save = w.spend_save
-    .filter((s) => s.series >= MIN_SERIES && s.late_share >= 0.4)
-    .sort((a, b) => b.late_share - a.late_share)
-    .slice(0, 8)
+function Lines({ rows, subject }: { rows: Line[]; subject: Subject }) {
+  return (
+    <table className="lines">
+      <thead>
+        <tr>
+          <th>What sets {subject === 'self' ? 'us' : 'them'} apart</th>
+          <th>In this window</th>
+          <th>League now</th>
+          <th>
+            <span className="legend">
+              <i className="k-league" /> league <i className="k-expected" /> expect <i className="k-seen" /> window
+            </span>
+          </th>
+          <th>Expect next</th>
+          <th>After earlier calls</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((l) => (
+          <tr key={`${l.kind}${l.champ}${l.player}`}>
+            <td className="line-text">
+              <ChampIcon name={l.champ} size={30} /> <span>{lineText(l, subject)}</span>
+            </td>
+            <td>
+              {pct(l.hits / l.open)} <span className="evidence">{lineWindow(l)}</span>
+            </td>
+            <td>{pct(l.league)}</td>
+            <td className="track-cell">
+              <LineTrack l={l} />
+            </td>
+            <td>
+              <b className="expect">{pct(l.expected)}</b>
+            </td>
+            <td>
+              <span className={`dot ${l.status}`} /> {trackText(l)}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+function Player({ p, league }: { p: PlayerPool; league: League }) {
+  const once = p.champs.filter((c) => c.k === 1).length
+  const used = p.champs.filter((c) => c.k > 0).length
+  return (
+    <div className="pool">
+      <h4>
+        <span className="role">{p.role}</span> {p.name}
+      </h4>
+      <p className="gn-meta">
+        {p.n} games, {used} champions, {once} of them once
+      </p>
+      <ExpectedList rows={playerExpected(p, league).slice(0, 6)} who={p.name} />
+      <h5>Picks from their own top five</h5>
+      <div className="comfort-strip">
+        {GAME_NUMBERS.map((n) => {
+          const v = p.comfort[n]
+          return (
+            <span key={n} className={v && v[1] >= 3 ? '' : 'thin'}>
+              <small>G{n}</small> {v ? `${v[0]}/${v[1]}` : '-'}
+            </span>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+interface Props {
+  w: TeamWindow
+  league: League
+  index: DataIndex
+  backtest: Backtest | null
+  name: string
+  subject: Subject
+}
+
+export function ScoutView({ w, league, index, backtest, name, subject }: Props) {
+  const { shown, failed } = splitLines(w.lines)
+  const season = w.to.slice(0, 4)
+  const curve = index.shift[season]
+  const headline = shiftHeadline(w.shift, curve, name)
+  const side = w.results_by
+  const drafts = side.first_pick[0] + side.second_pick[0]
   return (
     <div className="scout">
       <div className="summary">
@@ -57,139 +131,102 @@ export function ScoutView({ w, name, subject }: { w: TeamWindow; name: string; s
           {name}
         </h2>
         <p>
-          {w.series} series ({record(w.series_won, w.series_lost, w.series)}), {w.games} games ({record(w.games_won, w.games - w.games_won, w.games)}),{' '}
-          {fmtDate(w.from)} - {fmtDate(w.to)} · {w.events.join(', ')}
+          {w.series} series ({record(w.series_won, w.series_lost, w.series)}), {w.games} games, {fmtDate(w.from)} to {fmtDate(w.to)}, patches{' '}
+          {w.patches[0]}
+          {w.patches.length > 1 ? ` to ${w.patches[w.patches.length - 1]}` : ''}. Blue side {side.blue[0]} of {w.games} games, first pick {side.first_pick[0]} of {drafts}.
         </p>
-        {subject === 'self' && <p className="hint">What an opponent's analyst sees when they scout you.</p>}
+        <p>
+          "League" means all {league.games} games from {fmtDate(league.from)} to {fmtDate(league.to)}. "Open" means not locked, not banned and not taken by the
+          enemy.
+          {subject === 'self' && " This is what an opponent's analyst sees when they scout you."}
+        </p>
       </div>
 
-      <Card title="Key tendencies" hint="Each line shows the sample it rests on.">
-        <ul className="insights">
-          {insights(w).map((i, k) => (
-            <li key={k}>
-              <span>{i.text}</span>
-              <span className="evidence">{i.evidence}</span>
-            </li>
-          ))}
-        </ul>
+      <Card className="lead" title={`How ${subject === 'self' ? 'our' : 'their'} draft shifts from game 1 to game 5`}>
+        {headline ? <p className="headline">{headline}</p> : <p className="headline">Too few late games in this window for a sentence. The league curve is the best guide.</p>}
+        <ShiftCharts shift={w.shift} league={curve} />
+        <p className="chart-key">
+          <i className="k-team" /> {name} <i className="k-line" /> league, {season} <i className="k-thin" /> fewer than 5 games
+        </p>
+        <ShiftRows shift={w.shift} league={curve} />
+        {backtest && (
+          <p className="hint">
+            The league curve for comfort and meta picks came out nearly the same in 2025 and 2026. A team above or below it in late games mostly did not stay there
+            (correlation {backtest.shift.team_gap.correlation.toFixed(2)} between the two halves of {backtest.shift.team_gap.teams} teams' series). For game 3 and later, trust
+            the league curve and what is still open more than a team's own late games.
+          </p>
+        )}
       </Card>
 
       <Card
-        title={subject === 'self' ? 'Where we are beatable' : `How to beat ${name}`}
-        hint={`Records that sit apart from the team's average (champions with ${MIN_GAMES}+ games). A pointer for prep, not a cause: a champion's record includes everything else in those games.`}
+        title={subject === 'self' ? 'Where we differ from the league' : 'Where they differ from the league'}
+        hint="Only lines whose kind held on later series. The last column is this line's own record: how often it happened in the series after we would have called it."
       >
-        <Levers w={w} subject={subject} />
+        {shown.length ? (
+          <Lines rows={shown} subject={subject} />
+        ) : (
+          <p className="empty">Nothing in this window goes clearly beyond the current meta. Prepare against the meta and the player pools below.</p>
+        )}
+        {failed.length > 0 && (
+          <details className="failed">
+            <summary>
+              {failed.length} more line{failed.length > 1 ? 's' : ''} did not hold up in later series
+            </summary>
+            <Lines rows={failed} subject={subject} />
+          </details>
+        )}
       </Card>
 
-      <Card title="Draft by game number" hint="What they spend early and what shows up only as the series goes on.">
+      <Card
+        title={subject === 'self' ? 'What each of us most likely plays' : 'What each player most likely plays'}
+        hint="Percent = how often to expect the pick in a game where it is open. The mark on the bar is the league rate for the role."
+      >
+        <div className="pools">
+          {w.players.map((p) => (
+            <Player key={p.id} p={p} league={league} />
+          ))}
+        </div>
+      </Card>
+
+      <div className="two-col">
+        <Card title={subject === 'self' ? 'Our likely bans' : 'Their likely bans'} hint="Percent = how often to expect the ban in a game where the champion is not locked.">
+          <div className="ban-cols">
+            <ExpectedList rows={banExpected(w.bans, league).slice(0, 4)} who="banned" />
+            <ExpectedList rows={banExpected(w.bans, league).slice(4, 8)} who="banned" />
+          </div>
+        </Card>
+        <Card title={subject === 'self' ? 'Likely bans against us' : 'Likely bans against them'} hint="The same for the bans of whoever plays them.">
+          <div className="ban-cols">
+            <ExpectedList rows={banExpected(w.banned, league).slice(0, 4)} who="banned" />
+            <ExpectedList rows={banExpected(w.banned, league).slice(4, 8)} who="banned" />
+          </div>
+        </Card>
+      </div>
+
+      <Card title="What repeated, by game number" hint={`Champions picked or banned at least ${REPEATS} times at that game number. A record of the window, not a forecast: before a series starts, nobody's list says much about game 4.`}>
         <div className="gn-grid">
           {GAME_NUMBERS.map((n) => {
             const g = w.by_game_number[n]
-            if (!g || !g.games)
-              return (
-                <div className="gn-col" key={n}>
-                  <h4>Game {n}</h4>
-                  <p className="empty">no games</p>
-                </div>
-              )
             return (
               <div className="gn-col" key={n}>
-                <h4>Game {n}</h4>
-                <p className="gn-meta">
-                  {g.games} games · won {g.wins} · blue {pct(g.blue / g.games)} · first pick {g.drafts ? pct(g.first_pick / g.drafts) : '-'}
-                </p>
-                <h5>Their picks</h5>
-                <CountList items={g.picks} of={g.games} />
-                <h5>Their bans</h5>
-                <CountList items={g.bans} of={g.drafts} />
-                <h5>Banned against them</h5>
-                <CountList items={g.banned_against} of={g.drafts} n={3} />
+                <h4>
+                  Game {n} <span className="evidence">{g ? `${g.games} games` : 'no games'}</span>
+                </h4>
+                {g && (
+                  <>
+                    <h5>Picks</h5>
+                    <Repeats items={g.picks} of={g.games} />
+                    <h5>Bans</h5>
+                    <Repeats items={g.bans} of={g.drafts} />
+                  </>
+                )}
               </div>
             )
           })}
         </div>
       </Card>
 
-      <div className="two-col">
-        <Card title="Spent in game 1" hint={`Champions in ${MIN_SERIES}+ series, first used in game 1 at least half the time.`}>
-          <ul className="count-list">
-            {spend.map((s) => (
-              <li key={s.champ}>
-                <ChampCount name={s.champ} count={s.by_game['1'] ?? 0} of={s.series} note="series where game 1 was its first use" />
-              </li>
-            ))}
-            {!spend.length && <p className="empty">no clear game-1 spends</p>}
-          </ul>
-        </Card>
-        <Card title="Saved for later games" hint="First used in game 2 or later; the share in game 3+ is shown.">
-          <ul className="count-list">
-            {save.map((s) => (
-              <li key={s.champ}>
-                <ChampCount
-                  name={s.champ}
-                  count={Object.entries(s.by_game)
-                    .filter(([n]) => Number(n) >= 3)
-                    .reduce((a, [, v]) => a + v, 0)}
-                  of={s.series}
-                  note="series where its first use was game 3 or later"
-                />
-              </li>
-            ))}
-            {!save.length && <p className="empty">nothing held back for game 3+</p>}
-          </ul>
-        </Card>
-      </div>
-
-      <div className="two-col">
-        <Card title="First pick (F1)" hint={`${fpGames} games where they had first selection.`}>
-          <CountList items={w.first_pick_f1} of={fpGames} n={6} />
-        </Card>
-        <Card title="Phase-1 bans" hint="Bans 1-6, split by whether they had first selection.">
-          <div className="two-col tight">
-            <div>
-              <h5>With first pick</h5>
-              <CountList items={w.phase1_bans.first} of={posGames('first')} n={6} />
-            </div>
-            <div>
-              <h5>With second pick</h5>
-              <CountList items={w.phase1_bans.second} of={posGames('second')} n={6} />
-            </div>
-          </div>
-        </Card>
-      </div>
-
-      <Card title="Player pools" hint="Latest lineup. Depth = champions played 2+ times. Off-pool = games outside the player's top 5, by game number.">
-        <div className="pools">
-          {w.players.map((p) => (
-            <div className="pool" key={p.id}>
-              <h4>
-                <span className="role">{p.role}</span> {p.name.trim()}
-              </h4>
-              <p className="gn-meta">
-                {p.games} games · {p.unique} champions · depth {p.depth}
-              </p>
-              <ul className="count-list">
-                {p.champs.slice(0, 7).map((c) => (
-                  <li key={c.champ}>
-                    <ChampCount name={c.champ} count={c.games} of={p.games} note={`won ${c.wins} of ${c.games}`} />
-                    <span className="wr">{pct(c.wins / c.games)}</span>
-                  </li>
-                ))}
-              </ul>
-              <div className="offpool">
-                {GAME_NUMBERS.map((n) => {
-                  const v = p.offpool_by_game[n]
-                  return (
-                    <span key={n} className={v && v[0] / v[1] >= 0.5 ? 'hot' : ''} title={v ? `game ${n}: ${v[0]} of ${v[1]} off top 5` : `no game ${n}`}>
-                      G{n} {v ? `${v[0]}/${v[1]}` : '-'}
-                    </span>
-                  )
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      </Card>
+      {backtest && <Trust b={backtest} />}
     </div>
   )
 }

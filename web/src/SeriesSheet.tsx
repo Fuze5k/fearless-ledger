@@ -1,36 +1,36 @@
 import { Fragment, isValidElement, useEffect, useState, type ReactNode } from 'react'
+import { examplePlan } from './example'
 import { denialTable, pct, type PlannedGame } from './fearless'
-import { howToWin, type Lever } from './howToWin'
-import { insights, type Insight } from './insights'
+import { lineEvidence, lineText, splitLines } from './lines'
+import { banExpected, playerExpected, rolesNow } from './model'
 import { loadPlan } from './planStore'
 import { fmtDate, record } from './shared'
-import { ROLES, type Counted, type TeamWindow } from './types'
+import { shiftHeadline } from './shiftText'
+import { ROLES, type DataIndex, type League, type Line, type OutOf, type ShiftRow, type TeamWindow } from './types'
 import { ChampIcon } from './ui'
 
 // One printable page for the coach's desk: the opponent at a glance plus our series plan.
 
-function Champs({ items, n, of }: { items: Counted; n: number; of: number }) {
+function Champs({ items }: { items: { champ: string; note: string }[] }) {
   return (
     <span className="sheet-champs">
-      {items.slice(0, n).map(([c, k]) => (
-        <span key={c}>
-          <ChampIcon name={c} size={18} /> {c} <small>
-            {k}/{of}
-          </small>
+      {items.map((c) => (
+        <span key={c.champ}>
+          <ChampIcon name={c.champ} size={18} /> {c.champ} <small>{c.note}</small>
         </span>
       ))}
     </span>
   )
 }
 
-/** The visible text of an insight or lever (fragments, <b> and plain values only). */
+/** The visible text of a line (fragments, <b> and plain values only). */
 function plainText(node: ReactNode): string {
   if (node === null || node === undefined || typeof node === 'boolean') return ''
   if (typeof node === 'string' || typeof node === 'number' || typeof node === 'bigint') return String(node)
   if (Array.isArray(node)) return node.map(plainText).join('')
   if (isValidElement<{ children?: ReactNode }>(node) && (typeof node.type === 'string' || node.type === Fragment))
     return plainText(node.props.children)
-  throw new Error('An insight contains something that cannot be copied as text')
+  throw new Error('A line contains something that cannot be copied as text')
 }
 
 const result = (g: PlannedGame) => (g.played ? (g.won === null ? ' ✓' : g.won ? ' W' : ' L') : '')
@@ -47,52 +47,67 @@ function planLine(g: PlannedGame, n: number): string {
   return `G${n}${result(g)}: ${parts.length ? parts.join(' · ') : 'nothing planned'}`
 }
 
-/** The sheet as plain text for a team chat: header, tendencies, levers, our plan; evidence in brackets. */
+/** The sheet as plain text for a team chat: header, shift, lines with their evidence, our plan. */
 function sheetText(o: {
   title: string
   header: string
-  tendencies: Insight[]
-  levers: Lever[]
+  shift: ReactNode
+  lines: Line[]
   format: number
-  planned: { g: PlannedGame; n: number }[] | null
+  planTitle: string
+  planned: { g: PlannedGame; n: number }[]
+  madeUp: number[]
 }): string {
-  const items = (rows: { text: ReactNode; evidence: string }[]) =>
-    rows.length ? rows.map((r) => `- ${plainText(r.text)} (${r.evidence})`) : ['- none in this window']
   return [
     o.title,
     o.header,
     '',
-    'Key tendencies',
-    ...items(o.tendencies),
+    'Game 1 to game 5',
+    o.shift ? plainText(o.shift) : 'Too few late games in this window.',
     '',
-    'How to beat them',
-    ...items(o.levers),
+    'Where they differ from the league',
+    ...(o.lines.length ? o.lines.map((l) => `- ${plainText(lineText(l, 'opponent'))} (${lineEvidence(l)})`) : ['- nothing clear in this window']),
     '',
-    `Our plan (Bo${o.format})`,
-    ...(o.planned ? o.planned.map(({ g, n }) => planLine(g, n)) : ['No plan saved for this matchup yet.']),
+    `${o.planTitle} (Bo${o.format})`,
+    ...o.planned.map(({ g, n }) => planLine(g, n) + (o.madeUp.includes(n - 1) ? ' (example)' : '')),
   ].join('\n')
 }
+
+const SHIFT_ROWS: { key: 'comfort' | 'meta' | 'fresh'; title: string }[] = [
+  { key: 'comfort', title: "From the player's own top five" },
+  { key: 'meta', title: 'From the top 25 of the meta' },
+  { key: 'fresh', title: 'New for the player' },
+]
+const share = (v: OutOf | undefined) => (v && v[1] ? pct(v[0] / v[1]) : '-')
 
 type CopyState = { kind: 'idle' } | { kind: 'copied' } | { kind: 'failed'; message: string }
 
 interface Props {
   us: { id: string; name: string; w: TeamWindow }
   them: { id: string; name: string; w: TeamWindow }
+  league: League
+  index: DataIndex
   windowLabel: string
 }
 
-export function SeriesSheet({ us, them, windowLabel }: Props) {
+export function SeriesSheet({ us, them, league, index, windowLabel }: Props) {
   const w = them.w
-  const plan = loadPlan(`${us.id}:${them.id}`)
-  const planned = plan.games.slice(0, plan.format).map((g, i) => ({ g, n: i + 1 }))
-  const anyPlan = planned.some(({ g }) => ROLES.some((r) => g.us[r] || g.them[r]) || g.note)
-  const deny = denialTable(w.players, us.w.players, new Set()).slice(0, 8)
-  const tendencies = insights(w)
-  const levers = howToWin(w, 'opponent').slice(0, 6)
+  const saved = loadPlan(`${us.id}:${them.id}`)
+  const plan = saved ?? examplePlan(us.w, w, league, rolesNow(league, index.champions))
+  const madeUp = plan.example ?? []
+  const planTitle = madeUp.length ? 'Plan (games marked "example" are made up by the app)' : 'Our plan'
+  const planned = plan.games
+    .slice(0, plan.format)
+    .map((g, i) => ({ g, n: i + 1 }))
+    .filter(({ g }) => ROLES.some((r) => g.us[r] || g.them[r]) || g.note)
+  const deny = denialTable(w.players, us.w.players, league, new Set()).slice(0, 8)
+  const lines = splitLines(w.lines).shown
+  const curve = index.shift[w.to.slice(0, 4)]
+  const shift = shiftHeadline(w.shift, curve, them.name)
   const title = `${us.name} vs ${them.name}`
   const header =
-    `Fearless series sheet · ${them.name}: ${w.series} series (${record(w.series_won, w.series_lost, w.series)}), ` +
-    `${w.games} games, ${fmtDate(w.from)} - ${fmtDate(w.to)} (${windowLabel})`
+    `${them.name}: ${w.series} series (${record(w.series_won, w.series_lost, w.series)}), ` +
+    `${w.games} games, ${fmtDate(w.from)} to ${fmtDate(w.to)} (${windowLabel})`
 
   const [copy, setCopy] = useState<CopyState>({ kind: 'idle' })
   useEffect(() => {
@@ -105,7 +120,7 @@ export function SeriesSheet({ us, them, windowLabel }: Props) {
     try {
       // Absent outside a secure context (plain http on a non-localhost host).
       if (!navigator.clipboard) throw new Error('the clipboard is not available on this page (it needs https)')
-      const text = sheetText({ title, header, tendencies, levers, format: plan.format, planned: anyPlan ? planned : null })
+      const text = sheetText({ title, header, shift, lines, format: plan.format, planTitle, planned, madeUp })
       await navigator.clipboard.writeText(text)
       setCopy({ kind: 'copied' })
     } catch (e) {
@@ -116,7 +131,7 @@ export function SeriesSheet({ us, them, windowLabel }: Props) {
   return (
     <div className="sheet">
       <div className="sheet-actions">
-        <p className="hint">One page for the desk. Uses the plan saved in the Series planner for this matchup.</p>
+        <p className="hint">One A4 page for the desk. It uses the plan from the Series planner for this matchup.</p>
         <div className="sheet-buttons">
           {copy.kind === 'failed' && <span className="error" role="alert">Copy failed: {copy.message}</span>}
           <button onClick={copyAsText}>{copy.kind === 'copied' ? 'Copied' : 'Copy as text'}</button>
@@ -131,114 +146,95 @@ export function SeriesSheet({ us, them, windowLabel }: Props) {
 
         <div className="sheet-cols">
           <section>
-            <h3>Key tendencies</h3>
-            <ul className="sheet-list one">
-              {tendencies.map((i, k) => (
-                <li key={k}>
-                  {i.text} <small>({i.evidence})</small>
-                </li>
-              ))}
-            </ul>
+            <h3>Game 1 to game 5</h3>
+            {shift && <p>{shift}</p>}
+            <table className="sheet-table">
+              <thead>
+                <tr>
+                  <th>Their picks (league in brackets)</th>
+                  {['1', '2', '3', '4', '5'].map((n) => (
+                    <th key={n}>
+                      G{n} <small>{w.by_game_number[n]?.games ?? 0} games</small>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {SHIFT_ROWS.map((r) => (
+                  <tr key={r.key}>
+                    <td>{r.title}</td>
+                    {['1', '2', '3', '4', '5'].map((n) => {
+                      const mine: ShiftRow | undefined = w.shift[n]
+                      return (
+                        <td key={n}>
+                          <b>{share(mine?.[r.key])}</b> <small>({share(curve[n]?.[r.key])})</small>
+                        </td>
+                      )
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </section>
           <section>
-            <h3>How to beat them</h3>
+            <h3>Where they differ from the league</h3>
             <ul className="sheet-list one">
-              {levers.map((l, k) => (
-                <li key={k}>
-                  {l.text} <small>({l.evidence})</small>
+              {lines.slice(0, 7).map((l) => (
+                <li key={`${l.kind}${l.champ}${l.player}`}>
+                  {lineText(l, 'opponent')} <small>({lineEvidence(l)})</small>
                 </li>
               ))}
+              {!lines.length && <li>Nothing clear in this window: prepare against the meta.</li>}
             </ul>
           </section>
         </div>
 
         <section>
-          <h3>By game number</h3>
+          <h3>What each player most likely plays when it is open</h3>
           <table className="sheet-table">
-            <thead>
-              <tr>
-                <th>Game</th>
-                <th>Games</th>
-                <th>Blue / FP</th>
-                <th>Their picks</th>
-                <th>Their bans</th>
-                <th>Banned vs them</th>
-              </tr>
-            </thead>
             <tbody>
-              {['1', '2', '3', '4', '5'].map((n) => {
-                const g = w.by_game_number[n]
-                if (!g?.games) return null
-                return (
-                  <tr key={n}>
-                    <td>G{n}</td>
-                    <td>
-                      {g.games} ({g.wins}W)
-                    </td>
-                    <td>
-                      {pct(g.blue / g.games)} / {g.drafts ? pct(g.first_pick / g.drafts) : '-'}
-                    </td>
-                    <td>
-                      <Champs items={g.picks} n={3} of={g.games} />
-                    </td>
-                    <td>
-                      <Champs items={g.bans} n={3} of={g.drafts} />
-                    </td>
-                    <td>
-                      <Champs items={g.banned_against} n={2} of={g.drafts} />
-                    </td>
-                  </tr>
-                )
-              })}
+              {w.players.map((p) => (
+                <tr key={p.id}>
+                  <td className="role">{p.role}</td>
+                  <td>{p.name}</td>
+                  <td>
+                    <Champs items={playerExpected(p, league).slice(0, 7).map((e) => ({ champ: e.champ, note: `${pct(e.rate)}, ${e.hits}/${e.open}` }))} />
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </section>
 
         <div className="sheet-cols">
           <section>
-            <h3>Their players (games on champion)</h3>
+            <h3>Likely bans</h3>
             <table className="sheet-table">
               <tbody>
-                {w.players.map((p) => (
-                  <tr key={p.id}>
-                    <td className="role">{p.role}</td>
-                    <td>
-                      {p.name.trim()} <small>depth {p.depth}</small>
-                    </td>
-                    <td>
-                      <Champs items={p.champs.map((c) => [c.champ, c.games])} n={5} of={p.games} />
-                    </td>
-                  </tr>
-                ))}
+                <tr>
+                  <td>Theirs</td>
+                  <td>
+                    <Champs items={banExpected(w.bans, league).slice(0, 8).map((e) => ({ champ: e.champ, note: pct(e.rate) }))} />
+                  </td>
+                </tr>
+                <tr>
+                  <td>Against them</td>
+                  <td>
+                    <Champs items={banExpected(w.banned, league).slice(0, 8).map((e) => ({ champ: e.champ, note: pct(e.rate) }))} />
+                  </td>
+                </tr>
               </tbody>
             </table>
           </section>
           <section>
-            <h3>Denial targets at series start</h3>
-            <table className="sheet-table">
-              <tbody>
-                {deny.map((d) => (
-                  <tr key={d.champ}>
-                    <td>
-                      <ChampIcon name={d.champ} size={18} /> {d.champ}
-                    </td>
-                    <td>{pct(d.denial)}</td>
-                    <td>
-                      <small>{d.theirs.map((t) => `${t.name.trim()} ${t.games}/${t.of}`).join(', ')}</small>
-                    </td>
-                    <td>
-                      <small>{d.cost ? `our cost ${pct(d.cost)}` : ''}</small>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <h3>Denial value at series start (our cost)</h3>
+            <Champs items={deny.map((d) => ({ champ: d.champ, note: `${pct(d.denial)} (${pct(d.cost)})` }))} />
           </section>
         </div>
 
         <section>
-          <h3>Our plan</h3>
-          {!anyPlan ? (
+          <h3>{planTitle}</h3>
+          {!planned.length ? (
             <p className="empty">No plan saved for this matchup yet: fill it in the Series planner.</p>
           ) : (
             <table className="sheet-table plan">
@@ -259,6 +255,7 @@ export function SeriesSheet({ us, them, windowLabel }: Props) {
                     <td>
                       G{n}
                       {result(g)}
+                      {madeUp.includes(n - 1) && <small> example</small>}
                     </td>
                     <td>{g.side ?? '-'}</td>
                     {ROLES.map((r) => (
@@ -279,7 +276,7 @@ export function SeriesSheet({ us, them, windowLabel }: Props) {
           )}
         </section>
         <footer className="sheet-foot">
-          Fearless Ledger · GRID esports data (hackathon license), aggregates only · Not endorsed by Riot Games.
+          Fearless Ledger · GRID esports data (hackathon license), aggregates only · Expected rates were checked on later series, see METHODOLOGY.md · Not endorsed by Riot Games.
         </footer>
       </article>
     </div>

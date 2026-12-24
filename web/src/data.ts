@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react'
-import type { DataIndex, TeamProfile } from './types'
+import type { Backtest, DataIndex, TeamProfile } from './types'
 
 // A local build (etl/aggregate.py --with-series-log) writes data-local/ with each team's series log.
 // The hosted demo only has data/ (aggregates). Prefer the local one when it exists.
 let basePromise: Promise<string> | null = null
 
 function dataBase(): Promise<string> {
-  basePromise ??= fetch(`${import.meta.env.BASE_URL}data-local/index.json`, { method: 'HEAD' })
-    .then((r) => (r.ok && r.headers.get('content-type')?.includes('json') ? 'data-local' : 'data'))
-    .catch(() => 'data')
+  // Only the dev server can have data-local/, so a deployed build does not even ask.
+  basePromise ??= import.meta.env.DEV
+    ? fetch(`${import.meta.env.BASE_URL}data-local/index.json`, { method: 'HEAD' })
+        .then((r) => (r.ok && r.headers.get('content-type')?.includes('json') ? 'data-local' : 'data'))
+        .catch(() => 'data')
+    : Promise.resolve('data')
   return basePromise
 }
 
@@ -42,6 +45,17 @@ export function useIndex(): Loadable<DataIndex> {
       (value) => setV({ state: 'ready', value }),
       (e: unknown) => setV({ state: 'error', error: String(e) }),
     )
+  }, [])
+  return v
+}
+
+/** The backtest results, or null while loading or in a build without them. The app works without them. */
+export function useBacktest(): Backtest | null {
+  const [v, setV] = useState<Backtest | null>(null)
+  useEffect(() => {
+    fetch(`${import.meta.env.BASE_URL}data/backtest.json`)
+      .then((r) => (r.ok ? (r.json() as Promise<Backtest>) : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then(setV, (e: unknown) => console.warn('no backtest results:', e))
   }, [])
   return v
 }
