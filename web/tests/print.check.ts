@@ -137,5 +137,6 @@ try {
   browser.kill()
   server.close()
   await new Promise((done) => (browser.exitCode === null && browser.signalCode === null ? browser.on('exit', done) : done(null)))
-  rmSync(profile, { recursive: true, force: true })
+  // On Linux Chrome's helpers may still write there for a moment after it exits.
+  rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 }
