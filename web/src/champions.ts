@@ -23,6 +23,14 @@ export const CHAMPIONS: string[] = [
 /** "Kai'Sa", "kaisa" and "KAI SA" are the same champion. */
 export const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 
+/** Short names people use in drafts, where the beginning of the official name is not enough. Written as `norm` gives them. */
+export const SHORT_NAMES = new Map([
+  ['asol', 'Aurelion Sol'], ['mundo', 'Dr. Mundo'], ['gp', 'Gangplank'], ['j4', 'Jarvan IV'], ['jarvan4', 'Jarvan IV'],
+  ['k6', "Kha'Zix"], ['lb', 'LeBlanc'], ['yi', 'Master Yi'], ['mf', 'Miss Fortune'], ['willump', 'Nunu & Willump'],
+  ['glasc', 'Renata Glasc'], ['tk', 'Tahm Kench'], ['tf', 'Twisted Fate'], ['ww', 'Warwick'], ['monkeyking', 'Wukong'],
+  ['wk', 'Wukong'], ['xz', 'Xin Zhao'],
+])
+
 /** All known names, once each. The first spelling wins, so the names of the match data go first. */
 export function championNames(...lists: Iterable<string>[]): string[] {
   const byNorm = new Map<string, string>()
@@ -30,22 +38,28 @@ export function championNames(...lists: Iterable<string>[]): string[] {
   return [...byNorm.values()].sort((a, b) => a.localeCompare(b))
 }
 
-const startingWith = (text: string, names: string[]) => (norm(text) ? names.filter((c) => norm(c).startsWith(norm(text))) : [])
+/** The champions the text may stand for: a short name means one, everything else the names that start like this. */
+function fitting(text: string, names: string[]): string[] {
+  const typed = norm(text)
+  if (!typed) return []
+  const short = SHORT_NAMES.has(typed) && names.find((c) => norm(c) === norm(SHORT_NAMES.get(typed) ?? ''))
+  return short ? [short] : names.filter((c) => norm(c).startsWith(typed))
+}
 
-/** The official name for what was typed: capitals and apostrophes do not matter, and a unique beginning is enough. */
+/** The official name for what was typed: capitals and apostrophes do not matter, a short name or a unique beginning is enough. */
 export function findChampion(text: string, names: string[]): string | null {
-  const found = startingWith(text, names)
+  const found = fitting(text, names)
   return found.find((c) => norm(c) === norm(text)) ?? (found.length === 1 ? found[0] : null)
 }
 
 /** The name is complete: no other champion's name goes on from here ("Vi" may still become "Viktor"). */
 export function isComplete(text: string, names: string[]): boolean {
-  const found = startingWith(text, names)
-  return found.length === 1 && norm(found[0]) === norm(text)
+  const found = fitting(text, names)
+  return found.length === 1 && (norm(found[0]) === norm(text) || SHORT_NAMES.has(norm(text)))
 }
 
 /** Why a typed name was not taken. */
 export function nameProblem(text: string, names: string[]): string {
-  const found = startingWith(text, names)
+  const found = fitting(text, names)
   return found.length > 1 ? `"${text}" fits ${found.length} champions: ${found.slice(0, 3).join(', ')}${found.length > 3 ? ', ...' : ''}` : `"${text}" is not a champion name`
 }

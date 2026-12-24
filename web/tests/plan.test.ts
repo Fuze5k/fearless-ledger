@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { CHAMPIONS, championNames, findChampion, isComplete, nameProblem } from '../src/champions.ts'
+import { CHAMPIONS, championNames, findChampion, isComplete, nameProblem, norm, SHORT_NAMES } from '../src/champions.ts'
 import { examplePlan } from '../src/example.ts'
 import {
   applyLive,
@@ -55,6 +55,17 @@ test('every champion can be typed, however it is written', () => {
   assert.equal(findChampion('ka', names), null)
   assert.match(nameProblem('ka', names), /fits \d+ champions/)
   assert.match(nameProblem('xx', names), /not a champion name/)
+})
+
+test('the short names of real drafts are understood', () => {
+  const said = { j4: 'Jarvan IV', 'jarvan 4': 'Jarvan IV', mf: 'Miss Fortune', TF: 'Twisted Fate', LB: 'LeBlanc', tk: 'Tahm Kench', ww: 'Warwick', monkeyking: 'Wukong', 'Monkey King': 'Wukong' }
+  for (const [text, champ] of Object.entries({ ...said, gp: 'Gangplank', mundo: 'Dr. Mundo', yi: 'Master Yi', asol: 'Aurelion Sol', ez: 'Ezreal', kog: "Kog'Maw", cass: 'Cassiopeia' })) assert.equal(findChampion(text, names), champ)
+  for (const [short, champ] of SHORT_NAMES) {
+    assert.ok(CHAMPIONS.includes(champ), champ)
+    assert.equal(findChampion(short, names), champ)
+    assert.ok(isComplete(short, names))
+    assert.ok(!CHAMPIONS.some((c) => norm(c).startsWith(short)), `${short} is also how a name begins`)
+  }
 })
 
 test('a name that may still go on is not taken while typing', () => {
