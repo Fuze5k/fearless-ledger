@@ -62,6 +62,11 @@ fractional pixel font sizes, and inconsistent spelling. The rest were false posi
 "phase-1" and a code span, and the workflow inspection not resolving inputs of a third-party action), left as they
 are.
 
+The same pass was run again on version 2 on 25 December 2026, with WebStorm 2026.3.2: 33 findings. Two were real and are
+fixed, an unused function in `model.ts` and three actions chained with commas in `LiveDraft.tsx`. The rest were left: nine
+half-pixel sizes in the stylesheet, eleven notes on grammar and long sentences, two class names that are used but not found by the
+inspection, the same six workflow inputs, and a few of taste.
+
 ### 6. Features driven by the brief
 
 The brief's "next level" for Category 2 asks for data-backed "how to win" counters. The agent added win-loss records

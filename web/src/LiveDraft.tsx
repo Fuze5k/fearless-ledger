@@ -133,7 +133,11 @@ export function LiveDraft({ game, n, gamesLeftAfter, taken, refuse, us, them, le
             </form>
           )}
           <div className="live-tools">
-            <button className="ghost" disabled={!live.actions.length} onClick={() => (setError(null), setNote(null), onChange(undoLive(game, roles)))}>
+            <button className="ghost" disabled={!live.actions.length} onClick={() => {
+              setError(null)
+              setNote(null)
+              onChange(undoLive(game, roles))
+            }}>
               Undo
             </button>
             <button className="ghost" onClick={() => onChange({ ...game, live: undefined })} title="Stop logging; the lineup and bans stay">

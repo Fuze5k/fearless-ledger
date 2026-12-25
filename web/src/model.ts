@@ -1,6 +1,6 @@
 // Expected rates: the same formulas as etl/model.py, for drafts the ETL cannot know in advance.
 // etl/backtest.py measures them on later series; tests on both sides share one example (etl/tests/parity.json).
-import { ROLES, type League, type PlayerPool, type Role, type RoleCounts, type Tally, type TallyRow } from './types.ts'
+import { type League, type PlayerPool, type Role, type RoleCounts, type Tally, type TallyRow } from './types.ts'
 
 const K_PICK = 15
 const K_BAN = 25
@@ -81,5 +81,3 @@ export function teamPicks(players: PlayerPool[], l: League, taken: Set<string>, 
 export function rolesNow(l: League, all: Record<string, RoleCounts>): Record<string, RoleCounts> {
   return { ...all, ...l.picks }
 }
-
-export const roleOrder = (r: Role) => ROLES.indexOf(r)
