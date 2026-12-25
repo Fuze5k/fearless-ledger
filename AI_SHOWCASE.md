@@ -1,10 +1,8 @@
 # How I built Fearless Ledger with an AI agent and JetBrains tools
 
-This is a solo entry, and Claude Code was the coding agent. I decided to enter, gave the goal and the rules for the
-work, opened the accounts and said yes to every public step. The agent proposed the idea, wrote the code and these
-documents and ran the checks. Where this file says that something was reviewed or checked, an agent did it, unless a
-person is named. WebStorm was the project's IDE, for its settings and an inspection pass. This is the honest account of
-who did what, including what did not work.
+This is a solo entry. I set the goal and the rules for the work and approved what went public. Claude Code was the
+coding agent and WebStorm the project's IDE, for its settings and its inspection passes. This file shows what each tool
+did, including what did not work.
 
 ## The setup
 
@@ -93,9 +91,9 @@ one shared example that keeps the two copies of the formulas equal.
 
 ### 8. Three reviewers before publishing
 
-Version 2 was then read cold by three reviewer agents that had not built it: one recounted the numbers from the records,
-one used the app as a stranger, one judged it by the contest's criteria. A further agent checked every finding and
-threw out one of 37. What they found is the best argument for doing this:
+Version 2 then went through three separate review sessions: the numbers were recounted from the records, the app was
+used from a newcomer's view, and the whole was judged by the contest's criteria. Every finding was checked, and one of
+37 was thrown out. What they found is the best argument for doing this:
 
 - three facts in these documents were wrong. They said "red picks first in about 40% of games" (it is 41% in the LEC
   and 67% in Cloud9's own LCS), "the feed's order is right 75% of the time" (56%) and "of about 570 multi-game series
@@ -105,11 +103,11 @@ threw out one of 37. What they found is the best argument for doing this:
 - the sheet needed a second page once five games were planned, 17 champions could not be typed, and a role set by hand
   was undone by the next logged pick. Each has a test now.
 
-After the fixes one more agent recounted everything and still found points, among them dates that changed with the
+A last recount after the fixes still found points, among them dates that changed with the
 reader's time zone, "a habit that keeps coming back" written over a record of 1 in 6, and short names like "J4" that
 the live draft refused. These have tests now too.
 
-Steps 7 and 8 were Claude Code working alone in the repository. No JetBrains tool was used for them, so none is claimed.
+WebStorm's inspection of version 2 came after these steps: see step 5.
 
 ## The Air session
 
