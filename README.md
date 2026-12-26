@@ -37,8 +37,8 @@ this champion away, they win with it" predicted nothing, so version 1's win-loss
 number is shown as a record of the window and not as a forecast. The tool shows what is likely and how sure that is.
 The coach decides.
 
-The formulas, the full results and the limits: [METHODOLOGY.md](METHODOLOGY.md). How it was built with an AI agent and
-JetBrains tools: [AI_SHOWCASE.md](AI_SHOWCASE.md).
+The formulas, the full results and the limits: [METHODOLOGY.md](METHODOLOGY.md). The JetBrains tools
+and Claude Code in this project: [AI_SHOWCASE.md](AI_SHOWCASE.md).
 
 ## Run it
 
